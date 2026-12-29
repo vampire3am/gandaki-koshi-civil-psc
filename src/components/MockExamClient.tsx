@@ -54,6 +54,7 @@ export function MockExamClient({
       : paper1Blueprints[0]?.slug || "5th-custom-130-bank"
   );
   const [applyNegMarking, setApplyNegMarking] = useState(true);
+  const [freshMode, setFreshMode] = useState(true);
   const [loading, setLoading] = useState(false);
   const [examStarted, setExamStarted] = useState(false);
   const [submitted, setSubmitted] = useState(false);
@@ -90,8 +91,20 @@ export function MockExamClient({
     setFlagged({});
     setCurrentIdx(0);
     try {
+      let excludeParam = "";
+      try {
+        const raw = window.localStorage.getItem("gk_seen_q_ids");
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            excludeParam = `&excludeIds=${encodeURIComponent(parsed.slice(-200).join(","))}`;
+          }
+        }
+      } catch {
+        // ignore
+      }
       const res = await fetch(
-        `/api/exams/assemble?blueprint=${encodeURIComponent(slug)}&province=${province}`
+        `/api/exams/assemble?blueprint=${encodeURIComponent(slug)}&province=${province}&fresh=${freshMode ? "1" : "0"}${excludeParam}`
       );
       const data = await res.json();
       if (data.ok && data.blueprint) {
@@ -99,6 +112,11 @@ export function MockExamClient({
         setQuestions(data.objectiveQuestions || []);
         setSecondsLeft((data.blueprint.durationMinutes || 45) * 60);
         setExamStarted(true);
+        if (data.freshGeneratedCount > 0) {
+          setSavedNotice(
+            `Gemini AI synthesized ${data.freshGeneratedCount} brand-new unseen questions for this exam.`
+          );
+        }
       }
     } finally {
       setLoading(false);
@@ -108,6 +126,21 @@ export function MockExamClient({
   const handleSubmitExam = async () => {
     if (!activeBlueprint) return;
     setSubmitted(true);
+
+    try {
+      const existing = JSON.parse(
+        window.localStorage.getItem("gk_seen_q_ids") || "[]"
+      );
+      const merged = Array.from(
+        new Set([
+          ...(Array.isArray(existing) ? existing : []),
+          ...questions.map((q) => q.id),
+        ])
+      ).slice(-800);
+      window.localStorage.setItem("gk_seen_q_ids", JSON.stringify(merged));
+    } catch {
+      // ignore
+    }
 
     let correct = 0;
     let wrong = 0;
@@ -251,25 +284,39 @@ export function MockExamClient({
         </div>
 
         <div className="mt-6 rounded-md border border-[#cfc7b8] bg-[#faf8f3] p-4 flex flex-wrap items-center justify-between gap-4">
-          <label className="inline-flex items-center gap-2 text-sm cursor-pointer">
-            <input
-              type="checkbox"
-              checked={applyNegMarking}
-              onChange={(e) => setApplyNegMarking(e.target.checked)}
-              className="h-4 w-4 accent-[#135e66]"
-            />
-            <span>
-              Enable 20% Negative Marking (Lok Sewa Official Rule: −0.20 mark per
-              wrong answer)
-            </span>
-          </label>
+          <div className="flex flex-col gap-2">
+            <label className="inline-flex items-center gap-2 text-sm cursor-pointer">
+              <input
+                type="checkbox"
+                checked={freshMode}
+                onChange={(e) => setFreshMode(e.target.checked)}
+                className="h-4 w-4 accent-[#b44323]"
+              />
+              <span>
+                <strong>Fresh Every Time (Gemini AI):</strong> Generate brand-new
+                non-repeating high-yield questions when launching this exam
+              </span>
+            </label>
+            <label className="inline-flex items-center gap-2 text-sm cursor-pointer">
+              <input
+                type="checkbox"
+                checked={applyNegMarking}
+                onChange={(e) => setApplyNegMarking(e.target.checked)}
+                className="h-4 w-4 accent-[#135e66]"
+              />
+              <span>
+                Enable 20% Negative Marking (Lok Sewa Official Rule: −0.20 mark per
+                wrong answer)
+              </span>
+            </label>
+          </div>
           <button
             type="button"
             onClick={() => startExam()}
             disabled={loading}
             className="rounded bg-[#135e66] hover:bg-[#0e4950] px-5 py-2.5 text-sm font-semibold text-white"
           >
-            {loading ? "Assembling Paper..." : "Launch Selected Exam →"}
+            {loading ? "Generating & Assembling Paper..." : "Launch Selected Exam →"}
           </button>
         </div>
       </div>

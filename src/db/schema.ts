@@ -100,6 +100,7 @@ export const objectiveQuestions = pgTable("objective_questions", {
   sectionBucket: text("section_bucket").notNull().default("technical"), // 'technical' | 'drawing' | 'gk' | 'pm'
   difficulty: text("difficulty").notNull().default("standard"), // 'foundation' | 'standard' | 'advanced'
   sourceTag: text("source_tag").notNull().default("curated_reference"), // 'curated_reference' | 'ppsc_pattern' | 'ai_generated'
+  questionHash: text("question_hash"),
   questionEn: text("question_en").notNull(),
   questionNe: text("question_ne").notNull(),
   optionsEn: jsonb("options_en").$type<string[]>().notNull(),
@@ -119,6 +120,7 @@ export const subjectiveQuestions = pgTable("subjective_questions", {
   paper: text("paper").notNull().default("paper2"),
   marks: integer("marks").notNull().default(5), // 5 | 10
   setNumber: integer("set_number").notNull().default(1), // 1..16
+  questionHash: text("question_hash"),
   questionEn: text("question_en").notNull(),
   questionNe: text("question_ne").notNull(),
   modelAnswerEn: text("model_answer_en").notNull(),

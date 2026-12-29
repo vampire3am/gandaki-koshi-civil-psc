@@ -115,6 +115,7 @@ export async function queryObjectiveQuestions(filters: {
   province?: string;
   level?: string;
   sectionBucket?: string;
+  excludeIds?: number[];
   limit?: number;
 }) {
   await ensureSeeded();
@@ -124,7 +125,10 @@ export async function queryObjectiveQuestions(filters: {
     .from(objectiveQuestions)
     .orderBy(desc(objectiveQuestions.id));
 
+  const excludeSet = new Set(filters.excludeIds ?? []);
+
   const filtered = all.filter((q) => {
+    if (excludeSet.has(q.id)) return false;
     if (
       filters.subjectSlug &&
       filters.subjectSlug !== "all" &&
@@ -158,10 +162,14 @@ export async function queryObjectiveQuestions(filters: {
     return true;
   });
 
-  return filtered.slice(0, filters.limit ?? 150);
+  return filtered.slice(0, filters.limit ?? 200);
 }
 
-export async function assembleExamPaper(blueprintSlug: string, province?: string) {
+export async function assembleExamPaper(
+  blueprintSlug: string,
+  province?: string,
+  excludeIds: Set<number> = new Set()
+) {
   await ensureSeeded();
   const db = await getDb();
   const [bp] = await db
@@ -177,7 +185,7 @@ export async function assembleExamPaper(blueprintSlug: string, province?: string
       .select()
       .from(subjectiveQuestions)
       .where(eq(subjectiveQuestions.level, bp.level))
-      .orderBy(asc(subjectiveQuestions.setNumber), asc(subjectiveQuestions.id));
+      .orderBy(asc(subjectiveQuestions.setNumber), desc(subjectiveQuestions.id));
 
     const filtered = allSubj.filter(
       (q) =>
@@ -196,9 +204,15 @@ export async function assembleExamPaper(blueprintSlug: string, province?: string
   const allObj = await db
     .select()
     .from(objectiveQuestions)
-    .orderBy(asc(objectiveQuestions.id));
+    .orderBy(desc(objectiveQuestions.id));
 
-  const levelPool = allObj.filter((q) => {
+  // Prioritize unseen questions first, then fallback to seen if needed to complete full count
+  const unseenFirst = [
+    ...allObj.filter((q) => !excludeIds.has(q.id)),
+    ...allObj.filter((q) => excludeIds.has(q.id)),
+  ];
+
+  const levelPool = unseenFirst.filter((q) => {
     const provOk =
       targetProvince === "both" ||
       q.province === "both" ||
@@ -218,13 +232,13 @@ export async function assembleExamPaper(blueprintSlug: string, province?: string
         (q.sectionBucket === sec.bucket ||
           (sec.bucket === "technical" && q.sectionBucket === "drawing"))
     );
-    // Fallback to allObj across levels if level-specific pool has fewer items
+    // Fallback to unseenFirst across levels if level-specific pool has fewer items
     const fallbackCandidates =
       candidates.length >= sec.count
         ? candidates
         : [
             ...candidates,
-            ...allObj.filter(
+            ...unseenFirst.filter(
               (q) =>
                 !usedIds.has(q.id) &&
                 !candidates.some((c) => c.id === q.id) &&

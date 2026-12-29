@@ -1,7 +1,14 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
-import { Check, CheckCircle2, RotateCcw, Sparkles, XCircle } from "lucide-react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  Bot,
+  Check,
+  CheckCircle2,
+  RotateCcw,
+  Sparkles,
+  XCircle,
+} from "lucide-react";
 import { useAppPrefs } from "./AppContext";
 
 interface TickQuestion {
@@ -28,6 +35,44 @@ interface SubjectOpt {
   nameNe: string;
 }
 
+interface AutoSolveResult {
+  predictedIndex: number;
+  answerLetter: string;
+  conciseSolutionEn: string;
+  conciseSolutionNe: string;
+  whyOthersWrong: string[];
+  examFormulaOrClause: string;
+  model: string;
+}
+
+const SEEN_STORAGE_KEY = "gk_seen_q_ids";
+
+function readSeenIds(): number[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(SEEN_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((n) => typeof n === "number") : [];
+  } catch {
+    return [];
+  }
+}
+
+function addSeenId(id: number) {
+  if (typeof window === "undefined") return;
+  try {
+    const existing = new Set(readSeenIds());
+    existing.add(id);
+    window.localStorage.setItem(
+      SEEN_STORAGE_KEY,
+      JSON.stringify(Array.from(existing).slice(-800))
+    );
+  } catch {
+    // ignore
+  }
+}
+
 export function TickPracticeClient({
   initialQuestions,
   subjects,
@@ -43,46 +88,162 @@ export function TickPracticeClient({
   const [questions, setQuestions] = useState<TickQuestion[]>(initialQuestions);
   const [subjectFilter, setSubjectFilter] = useState(initialSubject);
   const [difficultyFilter, setDifficultyFilter] = useState("all");
+  const [examFocus, setExamFocus] = useState<
+    "high_yield_mix" | "past_year_pattern" | "upcoming_trend"
+  >("high_yield_mix");
+  const [hideSeen, setHideSeen] = useState(true);
+  const [seenIds, setSeenIds] = useState<number[]>(() => readSeenIds());
   const [answers, setAnswers] = useState<Record<number, number>>({});
   const [currentIdx, setCurrentIdx] = useState(0);
   const [generating, setGenerating] = useState(false);
   const [genMessage, setGenMessage] = useState<string | null>(null);
+  const [solving, setSolving] = useState(false);
+  const [aiSolutions, setAiSolutions] = useState<
+    Record<number, AutoSolveResult>
+  >({});
 
   const filtered = useMemo(() => {
+    const seenSet = new Set(seenIds);
     return questions.filter((q) => {
+      if (hideSeen && seenSet.has(q.id) && answers[q.id] === undefined) {
+        return false;
+      }
       if (subjectFilter !== "all" && q.subjectSlug !== subjectFilter) {
         return false;
       }
-      if (
-        difficultyFilter !== "all" &&
-        q.difficulty !== difficultyFilter
-      ) {
+      if (difficultyFilter !== "all" && q.difficulty !== difficultyFilter) {
         return false;
       }
       if (q.province !== "both" && q.province !== province) return false;
       if (q.level !== "both" && q.level !== level) return false;
       return true;
     });
-  }, [questions, subjectFilter, difficultyFilter, province, level]);
+  }, [
+    questions,
+    hideSeen,
+    seenIds,
+    answers,
+    subjectFilter,
+    difficultyFilter,
+    province,
+    level,
+  ]);
 
   const safeIdx = currentIdx < filtered.length ? currentIdx : 0;
   const active = filtered[safeIdx];
+
+  const handleGenerateMore = useCallback(
+    async (count = 8, silentIfBusy = false) => {
+      if (generating && silentIfBusy) return;
+      const targetSlug =
+        subjectFilter === "all"
+          ? subjects[Math.floor(Math.random() * subjects.length)]?.slug ||
+            "survey"
+          : subjectFilter;
+      setGenerating(true);
+      setGenMessage(null);
+      try {
+        const res = await fetch("/api/ai/generate-questions", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            kind: "objective",
+            subjectSlug: targetSlug,
+            province,
+            level,
+            count,
+            difficulty:
+              difficultyFilter === "all" ? "standard" : difficultyFilter,
+            examFocus,
+          }),
+        });
+        const data = await res.json();
+        if (data.ok && data.questions?.length > 0) {
+          setQuestions((prev) => {
+            const existingIds = new Set(prev.map((p) => p.id));
+            const newItems = (data.questions as TickQuestion[]).filter(
+              (nq) => !existingIds.has(nq.id)
+            );
+            return [...newItems, ...prev];
+          });
+          setCurrentIdx(0);
+          setGenMessage(data.notice);
+        } else {
+          setGenMessage(
+            data.notice ||
+              data.error ||
+              "Could not generate new questions right now."
+          );
+        }
+      } catch (err) {
+        setGenMessage(
+          err instanceof Error ? err.message : "Failed to generate"
+        );
+      } finally {
+        setGenerating(false);
+      }
+    },
+    [
+      generating,
+      subjectFilter,
+      subjects,
+      province,
+      level,
+      difficultyFilter,
+      examFocus,
+    ]
+  );
+
+  const recordAnswer = useCallback((qId: number, idx: number) => {
+    setAnswers((prev) => ({ ...prev, [qId]: idx }));
+    addSeenId(qId);
+    setSeenIds((prev) => (prev.includes(qId) ? prev : [...prev, qId]));
+  }, []);
+
+  const handleAutoSolve = async () => {
+    if (!active) return;
+    setSolving(true);
+    try {
+      const res = await fetch("/api/ai/solve", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          kind: "objective",
+          questionId: active.id,
+        }),
+      });
+      const data = await res.json();
+      if (data.ok) {
+        setAiSolutions((prev) => ({ ...prev, [active.id]: data }));
+        if (answers[active.id] === undefined) {
+          recordAnswer(active.id, data.predictedIndex ?? active.correctIndex);
+        }
+      }
+    } finally {
+      setSolving(false);
+    }
+  };
 
   // Keyboard shortcuts 1-4 and Enter/ArrowRight
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!active) return;
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) {
+      if (
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLSelectElement
+      ) {
         return;
       }
       if (["1", "2", "3", "4"].includes(e.key)) {
         const idx = Number(e.key) - 1;
         if (answers[active.id] === undefined) {
-          setAnswers((prev) => ({ ...prev, [active.id]: idx }));
+          recordAnswer(active.id, idx);
         }
       } else if (e.key === "ArrowRight" || e.key === "Enter") {
         if (safeIdx < filtered.length - 1) {
           setCurrentIdx(safeIdx + 1);
+        } else if (geminiConfigured && !generating) {
+          handleGenerateMore(8, true);
         }
       } else if (e.key === "ArrowLeft") {
         if (safeIdx > 0) setCurrentIdx(safeIdx - 1);
@@ -90,48 +251,23 @@ export function TickPracticeClient({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [active, answers, safeIdx, filtered.length]);
+  }, [
+    active,
+    answers,
+    safeIdx,
+    filtered.length,
+    geminiConfigured,
+    generating,
+    handleGenerateMore,
+    recordAnswer,
+  ]);
 
-  const answeredCount = filtered.filter((q) => answers[q.id] !== undefined).length;
+  const answeredCount = filtered.filter(
+    (q) => answers[q.id] !== undefined
+  ).length;
   const correctCount = filtered.filter(
     (q) => answers[q.id] === q.correctIndex
   ).length;
-
-  const handleGenerateMore = async () => {
-    const targetSlug = subjectFilter === "all" ? "survey" : subjectFilter;
-    setGenerating(true);
-    setGenMessage(null);
-    try {
-      const res = await fetch("/api/ai/generate-questions", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          kind: "objective",
-          subjectSlug: targetSlug,
-          province,
-          level,
-          count: 5,
-          difficulty: difficultyFilter === "all" ? "standard" : difficultyFilter,
-        }),
-      });
-      const data = await res.json();
-      if (data.ok && data.questions?.length > 0) {
-        setQuestions((prev) => [...data.questions, ...prev]);
-        setCurrentIdx(0);
-        setGenMessage(data.notice);
-      } else {
-        setGenMessage(
-          data.notice ||
-            data.error ||
-            "Add GEMINI_API_KEY in .env.local / Vercel to synthesize new questions."
-        );
-      }
-    } catch (err) {
-      setGenMessage(err instanceof Error ? err.message : "Failed to generate");
-    } finally {
-      setGenerating(false);
-    }
-  };
 
   return (
     <div className="mx-auto max-w-[1160px] px-4 sm:px-6 lg:px-8 py-8 sm:py-10">
@@ -139,28 +275,28 @@ export function TickPracticeClient({
         <div>
           <h1 className="font-[family-name:var(--font-spectral)] text-3xl sm:text-4xl font-semibold text-[#1c2329]">
             {lang === "ne"
-              ? "टिक प्रश्न अभ्यास (Rapid Tick Drill)"
-              : "Rapid Tick Questions & Objective Drill"}
+              ? "असीमित टिक प्रश्न अभ्यास (Infinite Tick Engine)"
+              : "Unlimited Non-Repeating Tick Questions & Auto-Solver"}
           </h1>
           <p className="mt-2 text-sm text-[#4a5560]">
-            One-tap or keyboard (`1–4` to tick, `Enter` for next) practice across
-            all 25 subjects with instant IS/NBC/Nepal Act explanations and
-            unlimited Gemini AI expansion.
+            High-yield past-year &amp; upcoming exam synthesis powered by Gemini
+            AI. Already-answered questions are hidden automatically so you never
+            repeat the same question twice.
           </p>
         </div>
 
         <button
           type="button"
-          onClick={handleGenerateMore}
+          onClick={() => handleGenerateMore(10)}
           disabled={generating}
           className="inline-flex items-center gap-2 rounded bg-[#b44323] hover:bg-[#96351a] px-4 py-2.5 text-xs font-semibold text-white disabled:opacity-50 shrink-0"
         >
           <Sparkles size={15} />
           {generating
-            ? "Synthesizing with Gemini..."
+            ? "Creating 10 Brand-New Qs..."
             : geminiConfigured
-              ? "Generate +5 Fresh Tick Qs (Gemini)"
-              : "Synthesize +5 Questions (Needs Key)"}
+              ? "Generate +10 Fresh Unseen Qs (Gemini)"
+              : "Synthesize +10 Questions (Needs Key)"}
         </button>
       </div>
 
@@ -172,7 +308,7 @@ export function TickPracticeClient({
 
       {/* Filter Bar & Session Stats */}
       <div className="mt-5 grid grid-cols-1 md:grid-cols-12 gap-4 items-center rounded-md border border-[#cfc7b8] bg-[#faf8f3] p-4">
-        <div className="md:col-span-5">
+        <div className="md:col-span-4">
           <label className="block font-mono text-[11px] uppercase text-[#4a5560] mb-1">
             Subject Filter
           </label>
@@ -184,7 +320,9 @@ export function TickPracticeClient({
             }}
             className="w-full rounded border border-[#cfc7b8] bg-[#f3efe6] px-3 py-2 text-sm"
           >
-            <option value="all">All 25 Subjects ({questions.length} total)</option>
+            <option value="all">
+              All 25 Subjects ({questions.length} in bank)
+            </option>
             {subjects.map((s) => (
               <option key={s.slug} value={s.slug}>
                 {lang === "ne" ? s.nameNe : s.nameEn}
@@ -194,6 +332,28 @@ export function TickPracticeClient({
         </div>
 
         <div className="md:col-span-3">
+          <label className="block font-mono text-[11px] uppercase text-[#4a5560] mb-1">
+            High-Yield Exam Focus
+          </label>
+          <select
+            value={examFocus}
+            onChange={(e) =>
+              setExamFocus(
+                e.target.value as
+                  | "high_yield_mix"
+                  | "past_year_pattern"
+                  | "upcoming_trend"
+              )
+            }
+            className="w-full rounded border border-[#cfc7b8] bg-[#f3efe6] px-3 py-2 text-sm"
+          >
+            <option value="high_yield_mix">High-Yield Past + New Mix</option>
+            <option value="past_year_pattern">Past-Year PSC Pattern</option>
+            <option value="upcoming_trend">Upcoming Year Probable Qs</option>
+          </select>
+        </div>
+
+        <div className="md:col-span-2">
           <label className="block font-mono text-[11px] uppercase text-[#4a5560] mb-1">
             Difficulty
           </label>
@@ -205,17 +365,17 @@ export function TickPracticeClient({
             }}
             className="w-full rounded border border-[#cfc7b8] bg-[#f3efe6] px-3 py-2 text-sm"
           >
-            <option value="all">All Levels</option>
+            <option value="all">All</option>
             <option value="foundation">Foundation</option>
             <option value="standard">Standard</option>
             <option value="advanced">Advanced</option>
           </select>
         </div>
 
-        <div className="md:col-span-4 flex items-center justify-between md:justify-end gap-5 pt-2 md:pt-4">
+        <div className="md:col-span-3 flex items-center justify-between md:justify-end gap-4 pt-2 md:pt-4">
           <div className="text-right">
             <p className="font-mono text-[11px] uppercase text-[#4a5560]">
-              Session Score
+              Score ({seenIds.length} seen)
             </p>
             <p className="font-mono text-lg font-semibold text-[#135e66] tabular-nums">
               {correctCount} / {answeredCount}
@@ -226,18 +386,38 @@ export function TickPracticeClient({
             onClick={() => {
               setAnswers({});
               setCurrentIdx(0);
+              if (typeof window !== "undefined") {
+                window.localStorage.removeItem(SEEN_STORAGE_KEY);
+              }
+              setSeenIds([]);
             }}
+            title="Clear seen history & reset session"
             className="inline-flex items-center gap-1.5 rounded border border-[#cfc7b8] bg-[#f3efe6] px-3 py-2 text-xs font-semibold hover:bg-[#eae4d7]"
           >
             <RotateCcw size={13} />
-            Reset
+            Reset History
           </button>
         </div>
       </div>
 
+      <div className="mt-3 flex items-center justify-between text-xs text-[#4a5560]">
+        <label className="inline-flex items-center gap-2 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={hideSeen}
+            onChange={(e) => setHideSeen(e.target.checked)}
+            className="h-3.5 w-3.5 accent-[#135e66]"
+          />
+          <span>
+            Never repeat previously answered questions ({filtered.length} unseen
+            ready)
+          </span>
+        </label>
+      </div>
+
       {/* Question Card */}
       {active ? (
-        <div className="mt-6 rounded-md border border-[#cfc7b8] bg-[#faf8f3] p-6 sm:p-8">
+        <div className="mt-4 rounded-md border border-[#cfc7b8] bg-[#faf8f3] p-6 sm:p-8">
           <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#e0d9ca] font-mono text-xs text-[#4a5560]">
             <span className="tabular-nums">
               TICK #{safeIdx + 1} OF {filtered.length} ·{" "}
@@ -249,7 +429,7 @@ export function TickPracticeClient({
               </span>
               {active.sourceTag === "ai_generated" && (
                 <span className="rounded bg-[#e0eeef] px-2 py-0.5 text-[#135e66] font-semibold">
-                  Gemini AI
+                  Fresh Gemini AI
                 </span>
               )}
             </div>
@@ -287,7 +467,7 @@ export function TickPracticeClient({
                     type="button"
                     onClick={() => {
                       if (!isAnswered) {
-                        setAnswers((prev) => ({ ...prev, [active.id]: idx }));
+                        recordAnswer(active.id, idx);
                       }
                     }}
                     className={`w-full text-left rounded border px-4 py-3.5 text-sm sm:text-base flex items-center justify-between gap-3 transition-colors ${cls}`}
@@ -303,7 +483,10 @@ export function TickPracticeClient({
                       <span>{opt}</span>
                     </div>
                     {isAnswered && isCorrect && (
-                      <CheckCircle2 size={18} className="text-[#135e66] shrink-0" />
+                      <CheckCircle2
+                        size={18}
+                        className="text-[#135e66] shrink-0"
+                      />
                     )}
                     {isAnswered && isPicked && !isCorrect && (
                       <XCircle size={18} className="text-[#b44323] shrink-0" />
@@ -317,7 +500,7 @@ export function TickPracticeClient({
           {answers[active.id] !== undefined && (
             <div className="mt-5 rounded border border-[#cfc7b8] bg-[#eae4d7]/80 p-4 text-sm space-y-1">
               <p className="font-semibold text-[#135e66]">
-                {lang === "ne" ? "व्याख्या:" : "Explanation:"}
+                {lang === "ne" ? "व्याख्या:" : "To-the-Point Answer:"}
               </p>
               <p className="text-[#1c2329]">
                 {lang === "ne" ? active.explanationNe : active.explanationEn}
@@ -328,45 +511,98 @@ export function TickPracticeClient({
             </div>
           )}
 
-          <div className="mt-6 pt-4 border-t border-[#e0d9ca] flex items-center justify-between gap-3">
-            <button
-              type="button"
-              disabled={safeIdx === 0}
-              onClick={() => setCurrentIdx(Math.max(0, safeIdx - 1))}
-              className="rounded border border-[#cfc7b8] bg-[#f3efe6] px-4 py-2 text-xs font-semibold disabled:opacity-40 hover:bg-[#eae4d7]"
-            >
-              ← Previous
-            </button>
-            <span className="font-mono text-xs text-[#4a5560]">
-              Keys: 1–4 to tick · Enter for next
-            </span>
-            <button
-              type="button"
-              disabled={safeIdx >= filtered.length - 1}
-              onClick={() =>
-                setCurrentIdx(Math.min(filtered.length - 1, safeIdx + 1))
-              }
-              className="rounded bg-[#135e66] px-4 py-2 text-xs font-semibold text-white disabled:opacity-40 hover:bg-[#0e4950]"
-            >
-              Next Question →
-            </button>
+          {aiSolutions[active.id] && (
+            <div className="mt-4 rounded border border-[#135e66] bg-[#e0eeef]/75 p-4 text-sm space-y-2">
+              <div className="flex items-center justify-between font-mono text-xs">
+                <span className="font-semibold text-[#135e66]">
+                  AI Auto-Answer ({aiSolutions[active.id].answerLetter}) ·{" "}
+                  {aiSolutions[active.id].examFormulaOrClause}
+                </span>
+                <span className="text-[#4a5560]">
+                  {aiSolutions[active.id].model}
+                </span>
+              </div>
+              <p className="text-[#1c2329]">
+                {lang === "ne"
+                  ? aiSolutions[active.id].conciseSolutionNe
+                  : aiSolutions[active.id].conciseSolutionEn}
+              </p>
+              <ul className="list-disc list-inside text-xs text-[#4a5560] space-y-0.5">
+                {aiSolutions[active.id].whyOthersWrong.map((w, i) => (
+                  <li key={i}>{w}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          <div className="mt-6 pt-4 border-t border-[#e0d9ca] flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={safeIdx === 0}
+                onClick={() => setCurrentIdx(Math.max(0, safeIdx - 1))}
+                className="rounded border border-[#cfc7b8] bg-[#f3efe6] px-4 py-2 text-xs font-semibold disabled:opacity-40 hover:bg-[#eae4d7]"
+              >
+                ← Previous
+              </button>
+              <button
+                type="button"
+                onClick={handleAutoSolve}
+                disabled={solving}
+                className="inline-flex items-center gap-1.5 rounded border border-[#1c2329] bg-[#faf8f3] px-3.5 py-2 text-xs font-semibold hover:bg-[#eae4d7] disabled:opacity-50"
+              >
+                <Bot size={14} className="text-[#b44323]" />
+                {solving ? "Solving..." : "AI Auto-Answer"}
+              </button>
+            </div>
+
+            {safeIdx < filtered.length - 1 ? (
+              <button
+                type="button"
+                onClick={() => setCurrentIdx(safeIdx + 1)}
+                className="rounded bg-[#135e66] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0e4950]"
+              >
+                Next Question →
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => handleGenerateMore(10)}
+                disabled={generating}
+                className="rounded bg-[#b44323] px-4 py-2 text-xs font-semibold text-white hover:bg-[#96351a] disabled:opacity-50"
+              >
+                {generating
+                  ? "Generating New Set..."
+                  : "Generate 10 More Fresh Qs →"}
+              </button>
+            )}
           </div>
         </div>
       ) : (
-        <div className="mt-8 rounded-md border border-[#cfc7b8] bg-[#faf8f3] p-8 text-center space-y-3">
+        <div className="mt-8 rounded-md border border-[#cfc7b8] bg-[#faf8f3] p-8 text-center space-y-4">
           <p className="text-base font-medium text-[#1c2329]">
-            No questions match this exact filter combination yet.
+            You have completed all unseen questions in this filter!
           </p>
-          <button
-            type="button"
-            onClick={() => {
-              setSubjectFilter("all");
-              setDifficultyFilter("all");
-            }}
-            className="rounded bg-[#135e66] px-4 py-2 text-xs font-semibold text-white"
-          >
-            Show All Questions
-          </button>
+          <div className="flex flex-wrap justify-center gap-3">
+            <button
+              type="button"
+              onClick={() => handleGenerateMore(10)}
+              disabled={generating}
+              className="inline-flex items-center gap-1.5 rounded bg-[#b44323] px-5 py-2.5 text-xs font-semibold text-white hover:bg-[#96351a]"
+            >
+              <Sparkles size={14} />
+              {generating
+                ? "Generating 10 Brand-New Qs..."
+                : "Generate 10 Brand-New Unseen Questions Now"}
+            </button>
+            <button
+              type="button"
+              onClick={() => setHideSeen(false)}
+              className="rounded border border-[#cfc7b8] bg-[#f3efe6] px-4 py-2.5 text-xs font-semibold"
+            >
+              Review Previously Answered Qs
+            </button>
+          </div>
         </div>
       )}
     </div>

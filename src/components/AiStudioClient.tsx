@@ -60,6 +60,9 @@ export function AiStudioClient({
   const [difficulty, setDifficulty] = useState<
     "foundation" | "standard" | "advanced"
   >("standard");
+  const [examFocus, setExamFocus] = useState<
+    "high_yield_mix" | "past_year_pattern" | "upcoming_trend"
+  >("high_yield_mix");
   const [focusTopic, setFocusTopic] = useState("");
   const [loading, setLoading] = useState(false);
   const [resultMsg, setResultMsg] = useState<string | null>(null);
@@ -100,6 +103,7 @@ export function AiStudioClient({
           level,
           count,
           difficulty,
+          examFocus,
           focusTopic: focusTopic.trim() || undefined,
         }),
       });
@@ -224,15 +228,15 @@ export function AiStudioClient({
               </select>
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
                 <label className="block font-mono text-xs uppercase text-[#4a5560] mb-1">
-                  Batch Count (1–16)
+                  Batch Count (1–30)
                 </label>
                 <input
                   type="number"
                   min={1}
-                  max={16}
+                  max={30}
                   value={count}
                   onChange={(e) => setCount(Number(e.target.value))}
                   className="w-full rounded border border-[#cfc7b8] bg-[#f3efe6] px-3 py-2 tabular-nums"
@@ -254,6 +258,27 @@ export function AiStudioClient({
                   <option value="foundation">Foundation</option>
                   <option value="standard">Standard PSC</option>
                   <option value="advanced">Advanced</option>
+                </select>
+              </div>
+              <div>
+                <label className="block font-mono text-xs uppercase text-[#4a5560] mb-1">
+                  Exam Focus
+                </label>
+                <select
+                  value={examFocus}
+                  onChange={(e) =>
+                    setExamFocus(
+                      e.target.value as
+                        | "high_yield_mix"
+                        | "past_year_pattern"
+                        | "upcoming_trend"
+                    )
+                  }
+                  className="w-full rounded border border-[#cfc7b8] bg-[#f3efe6] px-3 py-2"
+                >
+                  <option value="high_yield_mix">High-Yield Mix</option>
+                  <option value="past_year_pattern">Past-Year Pattern</option>
+                  <option value="upcoming_trend">Upcoming Year Trend</option>
                 </select>
               </div>
             </div>

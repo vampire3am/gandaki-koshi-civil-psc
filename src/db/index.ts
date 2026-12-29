@@ -55,6 +55,7 @@ CREATE TABLE IF NOT EXISTS objective_questions (
   section_bucket TEXT NOT NULL DEFAULT 'technical',
   difficulty TEXT NOT NULL DEFAULT 'standard',
   source_tag TEXT NOT NULL DEFAULT 'curated_reference',
+  question_hash TEXT,
   question_en TEXT NOT NULL,
   question_ne TEXT NOT NULL,
   options_en JSONB NOT NULL,
@@ -74,6 +75,7 @@ CREATE TABLE IF NOT EXISTS subjective_questions (
   paper TEXT NOT NULL DEFAULT 'paper2',
   marks INTEGER NOT NULL DEFAULT 5,
   set_number INTEGER NOT NULL DEFAULT 1,
+  question_hash TEXT,
   question_en TEXT NOT NULL,
   question_ne TEXT NOT NULL,
   model_answer_en TEXT NOT NULL,
@@ -136,6 +138,9 @@ CREATE TABLE IF NOT EXISTS ai_generation_logs (
   generated_count INTEGER NOT NULL DEFAULT 1,
   created_at TIMESTAMP NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE objective_questions ADD COLUMN IF NOT EXISTS question_hash TEXT;
+ALTER TABLE subjective_questions ADD COLUMN IF NOT EXISTS question_hash TEXT;
 `;
 
 async function createDbInstance(): Promise<AppDatabase> {

@@ -1,18 +1,28 @@
+import { createHash } from "node:crypto";
+import dns from "node:dns";
 import { GoogleGenAI } from "@google/genai";
 import { z } from "zod";
+
+try {
+  dns.setDefaultResultOrder("ipv4first");
+} catch {
+  // ignore on edge runtimes
+}
 
 const GENERATED_MCQ_SCHEMA = z.object({
   questions: z.array(
     z.object({
       questionEn: z.string().min(10),
-      questionNe: z.string().min(8),
+      questionNe: z.string().min(6),
       optionsEn: z.array(z.string().min(1)).length(4),
       optionsNe: z.array(z.string().min(1)).length(4),
       correctIndex: z.number().int().min(0).max(3),
       explanationEn: z.string().min(10),
-      explanationNe: z.string().min(8),
+      explanationNe: z.string().min(6),
       codeRef: z.string().min(2),
-      difficulty: z.enum(["foundation", "standard", "advanced"]).default("standard"),
+      difficulty: z
+        .enum(["foundation", "standard", "advanced"])
+        .default("standard"),
     })
   ),
 });
@@ -24,7 +34,7 @@ const GENERATED_SUBJECTIVE_SCHEMA = z.object({
         message: "Marks must be 5 or 10",
       }),
       questionEn: z.string().min(12),
-      questionNe: z.string().min(8),
+      questionNe: z.string().min(6),
       modelAnswerEn: z.string().min(40),
       modelAnswerNe: z.string().min(20),
       keyPoints: z.array(z.string().min(3)).min(3).max(8),
@@ -50,18 +60,54 @@ const EXPLAIN_SCHEMA = z.object({
   examTip: z.string(),
 });
 
+const SOLVE_OBJECTIVE_SCHEMA = z.object({
+  predictedIndex: z.number().int().min(0).max(3),
+  answerLetter: z.string(),
+  conciseSolutionEn: z.string().min(15),
+  conciseSolutionNe: z.string().min(10),
+  whyOthersWrong: z.array(z.string()).min(1),
+  examFormulaOrClause: z.string().min(2),
+});
+
+const SOLVE_SUBJECTIVE_SCHEMA = z.object({
+  modelAnswerEn: z.string().min(40),
+  modelAnswerNe: z.string().min(20),
+  bulletHighlights: z.array(z.string()).min(3),
+  diagramSuggestion: z.string().nullable().optional(),
+});
+
+export function computeQuestionHash(text: string): string {
+  const normalized = text
+    .toLowerCase()
+    .replace(/[^a-z0-9\u0900-\u097f]+/g, " ")
+    .trim();
+  return createHash("sha256").update(normalized).digest("hex").slice(0, 32);
+}
+
 export function isGeminiConfigured(): boolean {
   return Boolean(process.env.GEMINI_API_KEY?.trim());
 }
 
 export function getGeminiModelName(): string {
-  return process.env.GEMINI_MODEL?.trim() || "gemini-2.5-flash";
+  return process.env.GEMINI_MODEL?.trim() || "gemini-flash-lite-latest";
 }
 
 function getClient(): GoogleGenAI | null {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) return null;
   return new GoogleGenAI({ apiKey });
+}
+
+export function sanitizeErrorMessage(err: unknown): string {
+  const raw = err instanceof Error ? err.message : String(err);
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  const dbUrl = process.env.DATABASE_URL?.trim();
+  let safe = raw;
+  if (apiKey) safe = safe.replaceAll(apiKey, "[REDACTED_KEY]");
+  if (dbUrl) safe = safe.replaceAll(dbUrl, "[REDACTED_DB]");
+  safe = safe.replace(/AQ\.[A-Za-z0-9_-]{16,}/g, "[REDACTED_KEY]");
+  safe = safe.replace(/postgresql:\/\/[^\s"']+/g, "[REDACTED_DB]");
+  return safe;
 }
 
 function extractJsonObject(raw: string): unknown {
@@ -74,6 +120,51 @@ function extractJsonObject(raw: string): unknown {
   return JSON.parse(cleaned);
 }
 
+async function generateJsonWithFallback(
+  client: GoogleGenAI,
+  prompt: string,
+  temperature: number
+): Promise<{ text: string; model: string }> {
+  const primary = getGeminiModelName();
+  const candidates = Array.from(
+    new Set([
+      primary,
+      "gemini-flash-lite-latest",
+      "gemini-3.5-flash-lite",
+      "gemini-flash-latest",
+    ])
+  );
+  let lastError: unknown;
+  for (const model of candidates) {
+    try {
+      const response = await client.models.generateContent({
+        model,
+        contents: prompt,
+        config: {
+          responseMimeType: "application/json",
+          temperature,
+        },
+      });
+      return { text: response.text ?? "", model };
+    } catch (err) {
+      lastError = err;
+      const msg = err instanceof Error ? err.message : "";
+      if (
+        msg.includes("NOT_FOUND") ||
+        msg.includes("404") ||
+        msg.includes("UNAVAILABLE") ||
+        msg.includes("503") ||
+        msg.includes("fetch failed") ||
+        msg.includes("429")
+      ) {
+        continue;
+      }
+      throw err;
+    }
+  }
+  throw lastError;
+}
+
 export async function generateObjectiveBatchWithGemini(params: {
   subjectSlug: string;
   subjectNameEn: string;
@@ -84,9 +175,10 @@ export async function generateObjectiveBatchWithGemini(params: {
   count: number;
   difficulty: "foundation" | "standard" | "advanced";
   focusTopic?: string;
+  excludeStems?: string[];
+  examFocus?: "high_yield_mix" | "past_year_pattern" | "upcoming_trend";
 }) {
   const client = getClient();
-  const model = getGeminiModelName();
 
   if (!client) {
     return {
@@ -98,27 +190,46 @@ export async function generateObjectiveBatchWithGemini(params: {
     };
   }
 
+  const excludeBlock =
+    params.excludeStems && params.excludeStems.length > 0
+      ? `\nSTRICT NON-REPETITION RULE — DO NOT repeat, copy, or rephrase any of these already-asked questions:\n${params.excludeStems
+          .slice(0, 60)
+          .map((s, i) => `${i + 1}. ${s.slice(0, 140)}`)
+          .join("\n")}\n`
+      : "";
+
+  const focusDirective =
+    params.examFocus === "past_year_pattern"
+      ? "Focus on high-frequency past-year Nepal / Gandaki / Koshi PPSC repeated exam concepts and exact numerical/code limits."
+      : params.examFocus === "upcoming_trend"
+        ? "Focus on likely upcoming-year PPSC questions: NBC 105:2020 / NBC 205:2024 seismic rules, 16th Periodic Plan (2081/82-2085/86), NDWQS 2079, NRS 2070, PPA 2063 / PPR 2064 amendments, LGOA 2074, and Gandaki/Koshi recent infrastructure."
+        : "Mix high-yield past-year PPSC pattern questions with probable upcoming-year Nepal engineering, code, and governance questions.";
+
   const prompt = `You are a senior Nepal Public Service Commission (Lok Sewa Aayog) Civil Engineering examiner for ${
-    params.province === "both" ? "Gandaki and Koshi Provinces" : `${params.province} Province`
-  }, preparing authentic exam-grade multiple-choice (tick) questions for ${
+    params.province === "both"
+      ? "Gandaki and Koshi Provinces"
+      : `${params.province} Province`
+  }, creating brand-new, crisp, to-the-point exam questions for ${
     params.level === "4th"
       ? "4th Level Assistant Sub-Civil Engineer (सहायक सब-इन्जिनियर)"
       : params.level === "5th"
-      ? "5th Level Sub-Civil Engineer (सब-इन्जिनियर)"
-      : "4th & 5th Level Civil Sub-Engineer"
+        ? "5th Level Sub-Civil Engineer (सब-इन्जिनियर)"
+        : "4th & 5th Level Civil Sub-Engineer"
   }.
 
 Subject: ${params.subjectNameEn} (${params.subjectNameNe}) [slug: ${params.subjectSlug}]
 Section Bucket: ${params.sectionBucket}
 Difficulty: ${params.difficulty}
-Count: ${params.count} unique, non-repeating questions
+Count: ${params.count} completely unique, non-repeating questions
 ${params.focusTopic ? `Specific Focus Topic: ${params.focusTopic}` : ""}
-
+Exam Strategy: ${focusDirective}
+${excludeBlock}
 Requirements:
-1. Questions must match actual Nepal PSC / Gandaki / Koshi Province Civil syllabus standards (IS codes, NBC 105/205, Nepal Road Standard 2070, Public Procurement Act 2063 / Rules 2064, Local Government Operation Act 2074, 16th Periodic Plan, Constitution of Nepal 2072 where applicable).
+1. Every single question must be sharp, unambiguous, high-yield, and directly testable in Gandaki or Koshi Province PSC (IS 456:2000, NBC 105/205, NRS 2070, DoR/DUDBC Norms, NDWQS 2079, PPA 2063/PPR 2064, Prevention of Corruption Act 2059, LGOA 2074, Good Governance Act 2064, 16th Periodic Plan, Nepal/Gandaki/Koshi geography & projects).
 2. Provide accurate bilingual text: crisp technical English ("questionEn", "optionsEn", "explanationEn") and natural Nepali Devanagari ("questionNe", "optionsNe", "explanationNe").
-3. Each question must have exactly 4 options and one unambiguous correctIndex (0..3).
-4. Include a real "codeRef" (e.g., "IS 456:2000", "NBC 105:2020", "NRS 2070", "PPA 2063 Sec 8", "LGOA 2074").
+3. Explanations must be concise and to the point (the exact formula, clause, number, or rule that answers the question immediately).
+4. Each question has exactly 4 options and one verified correctIndex (0..3).
+5. Include a real "codeRef" (e.g., "IS 456:2000 Cl. 38.1", "NBC 205:2024", "NRS 2070", "PPA 2063 Sec 14", "LGOA 2074 Sec 71").
 
 Return ONLY valid JSON matching:
 {
@@ -137,22 +248,13 @@ Return ONLY valid JSON matching:
   ]
 }`;
 
-  const response = await client.models.generateContent({
-    model,
-    contents: prompt,
-    config: {
-      responseMimeType: "application/json",
-      temperature: 0.55,
-    },
-  });
-
-  const text = response.text ?? "";
+  const { text, model } = await generateJsonWithFallback(client, prompt, 0.7);
   const parsed = GENERATED_MCQ_SCHEMA.parse(extractJsonObject(text));
   return {
     usedGemini: true,
     model,
     questions: parsed.questions,
-    notice: `Generated ${parsed.questions.length} bilingual questions with ${model}.`,
+    notice: `Generated ${parsed.questions.length} fresh high-yield bilingual questions with ${model}.`,
   };
 }
 
@@ -164,9 +266,9 @@ export async function generateSubjectiveBatchWithGemini(params: {
   level: "5th" | "4th";
   count: number;
   marks?: 5 | 10;
+  excludeStems?: string[];
 }) {
   const client = getClient();
-  const model = getGeminiModelName();
 
   if (!client) {
     return {
@@ -178,22 +280,30 @@ export async function generateSubjectiveBatchWithGemini(params: {
     };
   }
 
+  const excludeBlock =
+    params.excludeStems && params.excludeStems.length > 0
+      ? `\nDO NOT repeat or paraphrase any of these already-asked subjective questions:\n${params.excludeStems
+          .slice(0, 40)
+          .map((s, i) => `${i + 1}. ${s.slice(0, 140)}`)
+          .join("\n")}\n`
+      : "";
+
   const prompt = `You are a Nepal Provincial PSC (Gandaki & Koshi Province) Paper II Subjective Examiner for ${
     params.level === "5th"
       ? "5th Level Sub-Civil Engineer"
       : "4th Level Assistant Sub-Civil Engineer (including Engineering Drawing & Practical Field Questions)"
   }.
 
-Generate ${params.count} Paper II subjective exam questions for:
+Generate ${params.count} brand-new, high-yield Paper II subjective exam questions (reflecting past-year PPSC questions and upcoming exam trends) for:
 Subject: ${params.subjectNameEn} (${params.subjectNameNe})
 Province: ${params.province}
 Marks: ${params.marks ?? "Mix of 5-mark and 10-mark questions"}
-
+${excludeBlock}
 Requirements:
 1. Include concise bilingual question statements (questionEn, questionNe).
-2. Provide structured, high-scoring model answers (modelAnswerEn, modelAnswerNe) with bullet points, formulas, or Nepal Act/Code references.
+2. Provide structured, to-the-point, high-scoring model answers (modelAnswerEn, modelAnswerNe) with numbered steps, formulas, or Nepal Act/Code references so the platform answers itself completely.
 3. Provide 3 to 6 grading keyPoints used by PSC examiners.
-4. Provide diagramHint (e.g., "Draw labeled cross-section of retaining wall / septic tank / orthographic elevation") when a sketch earns marks, else null.
+4. Provide diagramHint when a sketch earns marks, else null.
 
 Return ONLY valid JSON:
 {
@@ -210,24 +320,104 @@ Return ONLY valid JSON:
   ]
 }`;
 
-  const response = await client.models.generateContent({
-    model,
-    contents: prompt,
-    config: {
-      responseMimeType: "application/json",
-      temperature: 0.5,
-    },
-  });
-
-  const parsed = GENERATED_SUBJECTIVE_SCHEMA.parse(
-    extractJsonObject(response.text ?? "")
-  );
+  const { text, model } = await generateJsonWithFallback(client, prompt, 0.65);
+  const parsed = GENERATED_SUBJECTIVE_SCHEMA.parse(extractJsonObject(text));
 
   return {
     usedGemini: true,
     model,
     questions: parsed.questions,
-    notice: `Generated ${parsed.questions.length} Paper II subjective questions with ${model}.`,
+    notice: `Generated ${parsed.questions.length} fresh Paper II subjective questions with ${model}.`,
+  };
+}
+
+export async function solveObjectiveWithGemini(params: {
+  questionEn: string;
+  optionsEn: string[];
+  codeRef?: string;
+}) {
+  const client = getClient();
+  if (!client) {
+    return {
+      usedGemini: false,
+      model: "deterministic-fallback",
+      predictedIndex: 0,
+      answerLetter: "A",
+      conciseSolutionEn:
+        "GEMINI_API_KEY is not configured; click Submit Answer to reveal the curated explanation.",
+      conciseSolutionNe: "GEMINI_API_KEY सेट गरिएको छैन।",
+      whyOthersWrong: ["Curated explanation is available offline."],
+      examFormulaOrClause: params.codeRef || "PPSC Syllabus",
+    };
+  }
+
+  const prompt = `Solve this Nepal PSC Civil Engineering MCQ directly and concisely. Do NOT pad with fluff — get straight to the point.
+
+Question: ${params.questionEn}
+Options:
+A) ${params.optionsEn[0]}
+B) ${params.optionsEn[1]}
+C) ${params.optionsEn[2]}
+D) ${params.optionsEn[3]}
+Reference Hint: ${params.codeRef || "Nepal PPSC Civil"}
+
+Return ONLY valid JSON:
+{
+  "predictedIndex": 0,
+  "answerLetter": "A",
+  "conciseSolutionEn": "...",
+  "conciseSolutionNe": "...",
+  "whyOthersWrong": ["Option ... is wrong because...", "..."],
+  "examFormulaOrClause": "..."
+}`;
+
+  const { text, model } = await generateJsonWithFallback(client, prompt, 0.15);
+  const parsed = SOLVE_OBJECTIVE_SCHEMA.parse(extractJsonObject(text));
+  return {
+    usedGemini: true,
+    model,
+    ...parsed,
+  };
+}
+
+export async function solveSubjectiveWithGemini(params: {
+  questionEn: string;
+  marks: number;
+  level: string;
+  province: string;
+}) {
+  const client = getClient();
+  if (!client) {
+    return {
+      usedGemini: false,
+      model: "deterministic-fallback",
+      modelAnswerEn:
+        "GEMINI_API_KEY is not configured; click Reveal Model Answer to read the built-in solution.",
+      modelAnswerNe: "अफलाइन नमुना उत्तर हेर्नुहोस्।",
+      bulletHighlights: ["Built-in model answer available."],
+      diagramSuggestion: null,
+    };
+  }
+
+  const prompt = `You are a top-scoring Nepal PSC Civil Engineering candidate (${params.province} Province, ${params.level} Level).
+Write a crisp, high-scoring, to-the-point Paper II exam answer for this ${params.marks}-mark question:
+
+Question: ${params.questionEn}
+
+Return ONLY valid JSON:
+{
+  "modelAnswerEn": "Structured numbered points, exact formulas, values, and Nepal/IS codes...",
+  "modelAnswerNe": "नेपाली भाषामा बुँदागत र सटिक उत्तर...",
+  "bulletHighlights": ["Key scoring point 1", "Key scoring point 2", "Key scoring point 3"],
+  "diagramSuggestion": "Optional labeled sketch note or null"
+}`;
+
+  const { text, model } = await generateJsonWithFallback(client, prompt, 0.35);
+  const parsed = SOLVE_SUBJECTIVE_SCHEMA.parse(extractJsonObject(text));
+  return {
+    usedGemini: true,
+    model,
+    ...parsed,
   };
 }
 
@@ -239,10 +429,8 @@ export async function gradeSubjectiveWithGemini(params: {
   studentAnswer: string;
 }) {
   const client = getClient();
-  const model = getGeminiModelName();
 
   if (!client) {
-    // Deterministic rubric scorer when GEMINI_API_KEY is absent
     const normalized = params.studentAnswer.toLowerCase();
     const matched = params.keyPoints.filter((kp) => {
       const tokens = kp
@@ -299,18 +487,8 @@ Score fairly from 0 to ${params.maxMarks} (integer). Return ONLY valid JSON:
   "improvedOutline": "..."
 }`;
 
-  const response = await client.models.generateContent({
-    model,
-    contents: prompt,
-    config: {
-      responseMimeType: "application/json",
-      temperature: 0.3,
-    },
-  });
-
-  const parsed = SUBJECTIVE_GRADE_SCHEMA.parse(
-    extractJsonObject(response.text ?? "")
-  );
+  const { text, model } = await generateJsonWithFallback(client, prompt, 0.25);
+  const parsed = SUBJECTIVE_GRADE_SCHEMA.parse(extractJsonObject(text));
   return {
     usedGemini: true,
     model,
@@ -329,7 +507,6 @@ export async function explainTopicWithGemini(params: {
   province: "gandaki" | "koshi";
 }) {
   const client = getClient();
-  const model = getGeminiModelName();
 
   if (!client) {
     return {
@@ -338,9 +515,9 @@ export async function explainTopicWithGemini(params: {
       titleEn: `${params.subjectName}: ${params.query}`,
       titleNe: `${params.subjectName} — अध्ययन सार`,
       explanationEn:
-        "GEMINI_API_KEY is not configured yet. Use the complete built-in Chapter Library (formulas, IS/NBC/DoR codes, worked examples, and Nepali Public Management acts) or add GEMINI_API_KEY in .env.local / Vercel for live custom Q&A.",
+        "GEMINI_API_KEY is not configured yet. Use the built-in Chapter Library or add GEMINI_API_KEY in .env.local / Vercel.",
       explanationNe:
-        "GEMINI_API_KEY सेट गरिएको छैन। कृपया पूर्ण विषय पुस्तकालय (सूत्र, कोड, उदाहरण र ऐन-नियम) प्रयोग गर्नुहोस् वा लाइभ AI उत्तरका लागि GEMINI_API_KEY थप्नुहोस्।",
+        "GEMINI_API_KEY सेट गरिएको छैन। कृपया पूर्ण विषय पुस्तकालय प्रयोग गर्नुहोस्।",
       keyFormulasOrClauses: [
         "Refer to the subject's Formulas & Code Reference tabs in the Library.",
       ],
@@ -350,7 +527,7 @@ export async function explainTopicWithGemini(params: {
   }
 
   const prompt = `You are a Nepal PPSC Civil Engineering Tutor for ${params.province} Province (${params.level} Level).
-Explain clearly for exam preparation (eliminating the need for external textbooks):
+Answer sharply and to the point for exam scoring (no fluff):
 Subject: ${params.subjectName}
 Student Question: ${params.query}
 
@@ -364,16 +541,8 @@ Return ONLY valid JSON:
   "examTip": "..."
 }`;
 
-  const response = await client.models.generateContent({
-    model,
-    contents: prompt,
-    config: {
-      responseMimeType: "application/json",
-      temperature: 0.4,
-    },
-  });
-
-  const parsed = EXPLAIN_SCHEMA.parse(extractJsonObject(response.text ?? ""));
+  const { text, model } = await generateJsonWithFallback(client, prompt, 0.35);
+  const parsed = EXPLAIN_SCHEMA.parse(extractJsonObject(text));
   return {
     usedGemini: true,
     model,

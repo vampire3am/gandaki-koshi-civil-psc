@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { CheckCircle2, Eye, EyeOff, PenTool, Sparkles } from "lucide-react";
+import { Bot, CheckCircle2, Eye, EyeOff, PenTool, Sparkles } from "lucide-react";
 import { useAppPrefs } from "./AppContext";
 import { EngineeringDiagrams } from "./EngineeringDiagrams";
 
@@ -59,6 +59,19 @@ export function PaperTwoClient({
   >({});
   const [generating, setGenerating] = useState(false);
   const [genNotice, setGenNotice] = useState<string | null>(null);
+  const [autoSolving, setAutoSolving] = useState(false);
+  const [aiAnswers, setAiAnswers] = useState<
+    Record<
+      number,
+      {
+        modelAnswerEn: string;
+        modelAnswerNe: string;
+        bulletHighlights: string[];
+        diagramSuggestion?: string | null;
+        model: string;
+      }
+    >
+  >({});
 
   const filtered = useMemo(() => {
     return items.filter(
@@ -135,6 +148,27 @@ export function PaperTwoClient({
       }
     } finally {
       setGenerating(false);
+    }
+  };
+
+  const handleAutoAnswer = async () => {
+    if (!activeQ) return;
+    setAutoSolving(true);
+    try {
+      const res = await fetch("/api/ai/solve", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          kind: "subjective",
+          questionId: activeQ.id,
+        }),
+      });
+      const data = await res.json();
+      if (data.ok) {
+        setAiAnswers((prev) => ({ ...prev, [activeQ.id]: data }));
+      }
+    } finally {
+      setAutoSolving(false);
     }
   };
 
@@ -315,6 +349,15 @@ export function PaperTwoClient({
                   </button>
                   <button
                     type="button"
+                    onClick={handleAutoAnswer}
+                    disabled={autoSolving}
+                    className="inline-flex items-center gap-1.5 rounded border border-[#1c2329] bg-[#faf8f3] px-4 py-2 text-xs font-semibold text-[#1c2329] hover:bg-[#eae4d7] disabled:opacity-50"
+                  >
+                    <Bot size={14} className="text-[#135e66]" />
+                    {autoSolving ? "Writing AI Answer..." : "AI Auto-Answer"}
+                  </button>
+                  <button
+                    type="button"
                     onClick={() =>
                       setRevealed((p) => ({
                         ...p,
@@ -401,6 +444,33 @@ export function PaperTwoClient({
                   <strong>Improvement Outline:</strong>{" "}
                   {evaluations[activeQ.id].evaluation.improvedOutline}
                 </p>
+              </div>
+            )}
+
+            {/* AI Auto-Answer Output */}
+            {aiAnswers[activeQ.id] && (
+              <div className="rounded-md border border-[#135e66] bg-[#e0eeef]/75 p-6 space-y-3">
+                <div className="flex items-center justify-between font-mono text-xs text-[#135e66]">
+                  <span className="font-semibold uppercase">
+                    Gemini AI Self-Written Exam Answer
+                  </span>
+                  <span>{aiAnswers[activeQ.id].model}</span>
+                </div>
+                <p className="text-sm whitespace-pre-line leading-relaxed text-[#1c2329]">
+                  {lang === "ne"
+                    ? aiAnswers[activeQ.id].modelAnswerNe
+                    : aiAnswers[activeQ.id].modelAnswerEn}
+                </p>
+                <ul className="list-disc list-inside text-xs text-[#4a5560] space-y-1">
+                  {aiAnswers[activeQ.id].bulletHighlights.map((b, i) => (
+                    <li key={i}>{b}</li>
+                  ))}
+                </ul>
+                {aiAnswers[activeQ.id].diagramSuggestion && (
+                  <p className="text-xs font-mono text-[#b44323]">
+                    Sketch Note: {aiAnswers[activeQ.id].diagramSuggestion}
+                  </p>
+                )}
               </div>
             )}
 

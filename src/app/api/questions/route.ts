@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { queryObjectiveQuestions } from "@/db/queries";
+import { sanitizeErrorMessage } from "@/lib/gemini";
 
 export async function GET(request: NextRequest) {
   try {
@@ -8,26 +9,29 @@ export async function GET(request: NextRequest) {
     const province = searchParams.get("province") ?? undefined;
     const level = searchParams.get("level") ?? undefined;
     const sectionBucket = searchParams.get("bucket") ?? undefined;
-    const limitRaw = Number(searchParams.get("limit") ?? "150");
+    const excludeRaw = searchParams.get("excludeIds") ?? "";
+    const excludeIds = excludeRaw
+      .split(",")
+      .map((s) => Number(s.trim()))
+      .filter((n) => Number.isFinite(n) && n > 0);
+    const limitRaw = Number(searchParams.get("limit") ?? "200");
     const limit = Number.isFinite(limitRaw)
-      ? Math.min(Math.max(limitRaw, 1), 300)
-      : 150;
+      ? Math.min(Math.max(limitRaw, 1), 500)
+      : 200;
 
     const questions = await queryObjectiveQuestions({
       subjectSlug,
       province,
       level,
       sectionBucket,
+      excludeIds,
       limit,
     });
 
     return NextResponse.json({ ok: true, count: questions.length, questions });
   } catch (error) {
     return NextResponse.json(
-      {
-        ok: false,
-        error: error instanceof Error ? error.message : "Failed to load questions",
-      },
+      { ok: false, error: sanitizeErrorMessage(error) },
       { status: 500 }
     );
   }

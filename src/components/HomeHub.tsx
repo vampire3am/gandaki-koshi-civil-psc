@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import {
   ArrowRight,
   BookOpen,
+  Bot,
   Check,
   CheckCircle2,
   Compass,
@@ -65,6 +66,8 @@ export function HomeHub({
   const [selectedOpt, setSelectedOpt] = useState<number | null>(null);
   const [checked, setChecked] = useState(false);
   const [showExp, setShowExp] = useState(false);
+  const [solvingSample, setSolvingSample] = useState(false);
+  const [sampleAiText, setSampleAiText] = useState<string | null>(null);
 
   const activeSample = sampleQuestions[sampleIdx % sampleQuestions.length];
 
@@ -107,6 +110,32 @@ export function HomeHub({
     setSelectedOpt(null);
     setChecked(false);
     setShowExp(false);
+    setSampleAiText(null);
+  };
+
+  const handleAiSolveSample = async () => {
+    setSolvingSample(true);
+    try {
+      const res = await fetch("/api/ai/solve", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          kind: "objective",
+          questionId: activeSample.id,
+        }),
+      });
+      const data = await res.json();
+      if (data.ok) {
+        setSelectedOpt(data.predictedIndex ?? activeSample.correctIndex);
+        setChecked(true);
+        setShowExp(true);
+        setSampleAiText(
+          lang === "ne" ? data.conciseSolutionNe : data.conciseSolutionEn
+        );
+      }
+    } finally {
+      setSolvingSample(false);
+    }
   };
 
   const sectionGroups = [
@@ -384,14 +413,15 @@ export function HomeHub({
               </div>
 
               {showExp && (
-                <div className="mt-4 rounded border border-[#cfc7b8] bg-[#eae4d7]/75 p-4 text-sm text-[#1c2329]">
-                  <p className="font-semibold text-[#135e66] mb-1">
-                    {lang === "ne" ? "व्याख्या (Explanation):" : "Explanation:"}
+                <div className="mt-4 rounded border border-[#cfc7b8] bg-[#eae4d7]/75 p-4 text-sm text-[#1c2329] space-y-1.5">
+                  <p className="font-semibold text-[#135e66]">
+                    {lang === "ne" ? "व्याख्या (Explanation):" : "To-the-Point Answer:"}
                   </p>
                   <p>
-                    {lang === "ne"
-                      ? activeSample.explanationNe
-                      : activeSample.explanationEn}
+                    {sampleAiText ??
+                      (lang === "ne"
+                        ? activeSample.explanationNe
+                        : activeSample.explanationEn)}
                   </p>
                 </div>
               )}
@@ -413,11 +443,20 @@ export function HomeHub({
                 </button>
                 <button
                   type="button"
+                  onClick={handleAiSolveSample}
+                  disabled={solvingSample}
+                  className="inline-flex items-center gap-1.5 rounded border border-[#135e66] bg-[#e0eeef] px-3 py-2 text-xs font-semibold text-[#135e66] hover:bg-[#cfe5e7] transition-colors"
+                >
+                  <Bot size={14} />
+                  {solvingSample ? "Solving..." : "AI Auto-Answer"}
+                </button>
+                <button
+                  type="button"
                   onClick={() => setShowExp((v) => !v)}
                   className="inline-flex items-center gap-1.5 rounded border border-[#cfc7b8] bg-[#f3efe6] px-3.5 py-2 text-xs font-semibold text-[#1c2329] hover:bg-[#eae4d7] transition-colors"
                 >
                   <FileText size={14} />
-                  {showExp ? "Hide Explanation" : "Explanation Draft"}
+                  {showExp ? "Hide" : "Explanation"}
                 </button>
               </div>
               <button
