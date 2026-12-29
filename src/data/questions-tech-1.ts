@@ -4,7 +4,7 @@ export interface ObjectiveQuestionSeed {
   level: "both" | "5th" | "4th";
   paper: "paper1" | "tick";
   sectionBucket: "technical" | "drawing" | "gk" | "pm";
-  difficulty: "foundation" | "standard" | "advanced";
+  difficulty: "easy" | "medium" | "hard" | "foundation" | "standard" | "advanced";
   sourceTag: "curated_reference" | "ppsc_pattern";
   questionEn: string;
   questionNe: string;

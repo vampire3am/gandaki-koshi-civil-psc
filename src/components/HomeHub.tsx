@@ -14,7 +14,12 @@ import {
   Sparkles,
   Target,
 } from "lucide-react";
-import { useAppPrefs } from "./AppContext";
+import { useAppPrefs, type DifficultyChoice } from "./AppContext";
+import {
+  getDifficultyBadgeStyle,
+  getDifficultyLabel,
+  normalizeDifficulty,
+} from "@/lib/difficulty";
 import type { ObjectiveQuestionSeed } from "@/data/questions-tech-1";
 
 interface SubjectSummary {
@@ -56,12 +61,20 @@ export function HomeHub({
   geminiConfigured,
 }: HomeHubProps) {
   const router = useRouter();
-  const { province, setProvince, level, setLevel, lang } = useAppPrefs();
+  const {
+    province,
+    setProvince,
+    level,
+    setLevel,
+    lang,
+    difficulty,
+    setDifficulty,
+  } = useAppPrefs();
   const [launcherMode, setLauncherMode] = useState<LauncherMode>(
     level === "4th" ? "paper1-60" : "paper1-130"
   );
 
-  // Live Sample Tick Question state
+  // Live Sample Tick Question state (filters by selected difficulty tier)
   const [sampleIdx, setSampleIdx] = useState(0);
   const [selectedOpt, setSelectedOpt] = useState<number | null>(null);
   const [checked, setChecked] = useState(false);
@@ -69,7 +82,16 @@ export function HomeHub({
   const [solvingSample, setSolvingSample] = useState(false);
   const [sampleAiText, setSampleAiText] = useState<string | null>(null);
 
-  const activeSample = sampleQuestions[sampleIdx % sampleQuestions.length];
+  const filteredSamples = useMemo(() => {
+    if (difficulty === "all") return sampleQuestions;
+    const matched = sampleQuestions.filter(
+      (q) => normalizeDifficulty(q.difficulty) === difficulty
+    );
+    return matched.length > 0 ? matched : sampleQuestions;
+  }, [sampleQuestions, difficulty]);
+
+  const activeSample =
+    filteredSamples[sampleIdx % filteredSamples.length] ?? sampleQuestions[0];
 
   const grouped = useMemo(() => {
     return {
@@ -83,7 +105,7 @@ export function HomeHub({
   const handleLaunchExam = () => {
     if (launcherMode === "paper2-16") {
       router.push(
-        `/paper-two?level=${level}&province=${province}`
+        `/paper-two?level=${level}&province=${province}&difficulty=${difficulty}`
       );
       return;
     }
@@ -102,11 +124,13 @@ export function HomeHub({
       else blueprintSlug = "5th-custom-130-bank";
     }
 
-    router.push(`/mock-exams?blueprint=${blueprintSlug}&province=${province}`);
+    router.push(
+      `/mock-exams?blueprint=${blueprintSlug}&province=${province}&difficulty=${difficulty}`
+    );
   };
 
   const nextSample = () => {
-    setSampleIdx((prev) => (prev + 1) % sampleQuestions.length);
+    setSampleIdx((prev) => (prev + 1) % filteredSamples.length);
     setSelectedOpt(null);
     setChecked(false);
     setShowExp(false);
@@ -327,6 +351,43 @@ export function HomeHub({
                   Official PPSC Pattern (50 Qs)
                 </button>
               </div>
+
+              {/* Difficulty Tier Row: All / Easy / Medium / Hard */}
+              <div className="grid grid-cols-1 sm:grid-cols-[110px_1fr] items-center gap-2">
+                <span className="font-mono text-xs uppercase tracking-wider text-[#4a5560]">
+                  {lang === "ne" ? "स्तर" : "DIFFICULTY"}
+                </span>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {(
+                    [
+                      { id: "all", label: "All Mix" },
+                      { id: "easy", label: "Easy" },
+                      { id: "medium", label: "Medium" },
+                      { id: "hard", label: "Hard" },
+                    ] as Array<{ id: DifficultyChoice; label: string }>
+                  ).map((tier) => (
+                    <button
+                      key={tier.id}
+                      type="button"
+                      onClick={() => {
+                        setDifficulty(tier.id);
+                        setSampleIdx(0);
+                        setSelectedOpt(null);
+                        setChecked(false);
+                      }}
+                      className={`h-9 rounded border px-2 text-xs font-semibold transition-colors ${
+                        difficulty === tier.id
+                          ? tier.id === "hard"
+                            ? "border-[#b44323] bg-[#b44323] text-white"
+                            : "border-[#135e66] bg-[#135e66] text-white"
+                          : "border-[#cfc7b8] bg-[#f3efe6] text-[#1c2329] hover:bg-[#eae4d7]"
+                      }`}
+                    >
+                      {tier.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
 
             <button
@@ -346,14 +407,23 @@ export function HomeHub({
         <div className="lg:col-span-6 flex flex-col">
           <div className="flex-1 rounded-md border border-[#cfc7b8] bg-[#faf8f3] p-5 sm:p-7 flex flex-col justify-between">
             <div>
-              <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#e0d9ca]">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#e0d9ca]">
                 <span className="font-mono text-xs uppercase tracking-[0.08em] text-[#4a5560]">
                   SAMPLE TICK QUESTION ·{" "}
                   {activeSample.subjectSlug.toUpperCase()}
                 </span>
-                <span className="font-mono text-xs px-2 py-0.5 rounded bg-[#eae4d7] text-[#1c2329]">
-                  {activeSample.codeRef}
-                </span>
+                <div className="flex items-center gap-1.5">
+                  <span
+                    className={`font-mono text-[11px] px-2 py-0.5 rounded border font-semibold ${getDifficultyBadgeStyle(
+                      activeSample.difficulty
+                    )}`}
+                  >
+                    {getDifficultyLabel(activeSample.difficulty, lang)}
+                  </span>
+                  <span className="font-mono text-xs px-2 py-0.5 rounded bg-[#eae4d7] text-[#1c2329]">
+                    {activeSample.codeRef}
+                  </span>
+                </div>
               </div>
 
               <h2 className="mt-5 font-[family-name:var(--font-spectral)] text-xl sm:text-2xl font-semibold leading-snug text-[#1c2329]">

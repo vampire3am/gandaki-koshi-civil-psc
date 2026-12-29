@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
 export default async function TickPracticePage({
   searchParams,
 }: {
-  searchParams: Promise<{ subject?: string }>;
+  searchParams: Promise<{ subject?: string; difficulty?: string }>;
 }) {
   const sp = await searchParams;
   const [questions, subjects] = await Promise.all([
@@ -28,6 +28,7 @@ export default async function TickPracticePage({
         nameNe: s.nameNe,
       }))}
       initialSubject={sp.subject || "all"}
+      initialDifficulty={sp.difficulty}
       geminiConfigured={isGeminiConfigured()}
     />
   );

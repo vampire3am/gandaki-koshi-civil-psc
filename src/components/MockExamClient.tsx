@@ -3,7 +3,8 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { Clock, Flag, Play, CheckCircle2, AlertTriangle } from "lucide-react";
-import { useAppPrefs } from "./AppContext";
+import { useAppPrefs, type DifficultyChoice } from "./AppContext";
+import { getDifficultyBadgeStyle, getDifficultyLabel } from "@/lib/difficulty";
 import type { BlueprintSection } from "@/db/schema";
 
 interface BlueprintItem {
@@ -27,6 +28,7 @@ interface AssembledQuestion {
   sectionBucket: string;
   sectionLabel: string;
   sectionLabelNe: string;
+  difficulty?: string;
   questionEn: string;
   questionNe: string;
   optionsEn: string[];
@@ -40,11 +42,18 @@ interface AssembledQuestion {
 export function MockExamClient({
   blueprints,
   initialBlueprintSlug,
+  initialDifficulty,
 }: {
   blueprints: BlueprintItem[];
   initialBlueprintSlug?: string;
+  initialDifficulty?: string;
 }) {
-  const { province, lang } = useAppPrefs();
+  const {
+    province,
+    lang,
+    difficulty: globalDifficulty,
+    setDifficulty: setGlobalDifficulty,
+  } = useAppPrefs();
   const paper1Blueprints = blueprints.filter((b) => b.paper === "paper1");
 
   const [selectedSlug, setSelectedSlug] = useState(
@@ -53,6 +62,14 @@ export function MockExamClient({
       ? initialBlueprintSlug
       : paper1Blueprints[0]?.slug || "5th-custom-130-bank"
   );
+  const [urlTier, setUrlTier] = useState<DifficultyChoice | null>(
+    initialDifficulty === "easy" ||
+      initialDifficulty === "medium" ||
+      initialDifficulty === "hard"
+      ? initialDifficulty
+      : null
+  );
+  const selectedDifficulty = urlTier ?? globalDifficulty;
   const [applyNegMarking, setApplyNegMarking] = useState(true);
   const [freshMode, setFreshMode] = useState(true);
   const [loading, setLoading] = useState(false);
@@ -104,7 +121,7 @@ export function MockExamClient({
         // ignore
       }
       const res = await fetch(
-        `/api/exams/assemble?blueprint=${encodeURIComponent(slug)}&province=${province}&fresh=${freshMode ? "1" : "0"}${excludeParam}`
+        `/api/exams/assemble?blueprint=${encodeURIComponent(slug)}&province=${province}&difficulty=${selectedDifficulty}&fresh=${freshMode ? "1" : "0"}${excludeParam}`
       );
       const data = await res.json();
       if (data.ok && data.blueprint) {
@@ -283,7 +300,45 @@ export function MockExamClient({
           })}
         </div>
 
-        <div className="mt-6 rounded-md border border-[#cfc7b8] bg-[#faf8f3] p-4 flex flex-wrap items-center justify-between gap-4">
+        <div className="mt-6 rounded-md border border-[#cfc7b8] bg-[#faf8f3] p-4 flex flex-col gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#e0d9ca]">
+            <div>
+              <p className="font-mono text-[11px] uppercase text-[#4a5560]">
+                Hardest-Within-Tier Difficulty Selection (Past-Year High-Yield)
+              </p>
+              <p className="text-xs text-[#4a5560] mt-0.5">
+                Every tier serves the hardest high-yield Lok Sewa questions within that tier (traps in Easy, numerical traps in Medium, rank-deciders in Hard).
+              </p>
+            </div>
+            <div className="inline-flex flex-wrap rounded border border-[#cfc7b8] bg-[#f3efe6] p-0.5 text-xs font-semibold">
+              {(
+                [
+                  { id: "all", label: "All Mix" },
+                  { id: "easy", label: "Easy (Hardest Traps)" },
+                  { id: "medium", label: "Medium (Hardest Tier)" },
+                  { id: "hard", label: "Hard (Rank-Decider)" },
+                ] as const
+              ).map((tier) => (
+                <button
+                  key={tier.id}
+                  type="button"
+                  onClick={() => {
+                    setUrlTier(null);
+                    setGlobalDifficulty(tier.id);
+                  }}
+                  className={`px-3 py-1.5 rounded transition-colors ${
+                    selectedDifficulty === tier.id
+                      ? "bg-[#b44323] text-white"
+                      : "text-[#4a5560] hover:text-[#1c2329]"
+                  }`}
+                >
+                  {tier.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex flex-col gap-2">
             <label className="inline-flex items-center gap-2 text-sm cursor-pointer">
               <input
@@ -318,6 +373,7 @@ export function MockExamClient({
           >
             {loading ? "Generating & Assembling Paper..." : "Launch Selected Exam →"}
           </button>
+          </div>
         </div>
       </div>
     );
@@ -440,9 +496,18 @@ export function MockExamClient({
         {activeQ && (
           <div className="lg:col-span-8 rounded-md border border-[#cfc7b8] bg-[#faf8f3] p-6">
             <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#e0d9ca] font-mono text-xs text-[#4a5560]">
-              <span>
-                Q.{currentIdx + 1} · {activeQ.sectionLabel}
-              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <span>
+                  Q.{currentIdx + 1} · {activeQ.sectionLabel}
+                </span>
+                {activeQ.difficulty && (
+                  <span
+                    className={`rounded border px-2 py-0.5 font-semibold ${getDifficultyBadgeStyle(activeQ.difficulty)}`}
+                  >
+                    {getDifficultyLabel(activeQ.difficulty, lang)}
+                  </span>
+                )}
+              </div>
               <button
                 type="button"
                 onClick={() =>

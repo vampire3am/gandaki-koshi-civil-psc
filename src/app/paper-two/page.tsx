@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 export default async function PaperTwoPage({
   searchParams,
 }: {
-  searchParams: Promise<{ level?: string }>;
+  searchParams: Promise<{ level?: string; difficulty?: string }>;
 }) {
   const sp = await searchParams;
   const questions = await listSubjectiveQuestions({});
@@ -17,6 +17,7 @@ export default async function PaperTwoPage({
     <PaperTwoClient
       questions={questions}
       initialLevel={sp.level}
+      initialDifficulty={sp.difficulty}
       geminiConfigured={isGeminiConfigured()}
     />
   );

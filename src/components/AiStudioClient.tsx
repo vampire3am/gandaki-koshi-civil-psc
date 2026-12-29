@@ -53,13 +53,13 @@ export function AiStudioClient({
   geminiConfigured: boolean;
   geminiModel: string;
 }) {
-  const { province, level, lang } = useAppPrefs();
+  const { province, level, lang, difficulty: globalDifficulty } = useAppPrefs();
   const [kind, setKind] = useState<"objective" | "subjective">("objective");
   const [subjectSlug, setSubjectSlug] = useState(subjects[0]?.slug || "survey");
   const [count, setCount] = useState(5);
-  const [difficulty, setDifficulty] = useState<
-    "foundation" | "standard" | "advanced"
-  >("standard");
+  const [difficulty, setDifficulty] = useState<"easy" | "medium" | "hard">(
+    globalDifficulty === "all" ? "medium" : globalDifficulty
+  );
   const [examFocus, setExamFocus] = useState<
     "high_yield_mix" | "past_year_pattern" | "upcoming_trend"
   >("high_yield_mix");
@@ -250,14 +250,14 @@ export function AiStudioClient({
                   value={difficulty}
                   onChange={(e) =>
                     setDifficulty(
-                      e.target.value as "foundation" | "standard" | "advanced"
+                      e.target.value as "easy" | "medium" | "hard"
                     )
                   }
                   className="w-full rounded border border-[#cfc7b8] bg-[#f3efe6] px-3 py-2"
                 >
-                  <option value="foundation">Foundation</option>
-                  <option value="standard">Standard PSC</option>
-                  <option value="advanced">Advanced</option>
+                  <option value="easy">Easy (Hardest Past-Year Traps)</option>
+                  <option value="medium">Medium (Hardest Applied PSC)</option>
+                  <option value="hard">Hard (Rank-Decider Hardest)</option>
                 </select>
               </div>
               <div>

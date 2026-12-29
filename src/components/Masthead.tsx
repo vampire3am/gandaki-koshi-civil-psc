@@ -16,8 +16,16 @@ const NAV_ITEMS = [
 
 export function Masthead() {
   const pathname = usePathname();
-  const { province, setProvince, level, setLevel, lang, setLang } =
-    useAppPrefs();
+  const {
+    province,
+    setProvince,
+    level,
+    setLevel,
+    lang,
+    setLang,
+    difficulty,
+    setDifficulty,
+  } = useAppPrefs();
   const [drawerOpen, setDrawerOpen] = useState(false);
 
   return (
@@ -128,7 +136,7 @@ export function Masthead() {
               <button
                 type="button"
                 onClick={() => setLevel("5th")}
-                className={`px-2.5 py-1 rounded transition-colors ${
+                className={`px-2 py-1 rounded transition-colors ${
                   level === "5th"
                     ? "bg-[#b44323] text-white"
                     : "text-[#4a5560] hover:text-[#1c2329]"
@@ -139,7 +147,7 @@ export function Masthead() {
               <button
                 type="button"
                 onClick={() => setLevel("4th")}
-                className={`px-2.5 py-1 rounded transition-colors ${
+                className={`px-2 py-1 rounded transition-colors ${
                   level === "4th"
                     ? "bg-[#b44323] text-white"
                     : "text-[#4a5560] hover:text-[#1c2329]"
@@ -147,6 +155,28 @@ export function Masthead() {
               >
                 4th
               </button>
+            </div>
+
+            {/* Global Difficulty Tier Pill */}
+            <div
+              role="group"
+              aria-label="Difficulty selector"
+              className="hidden xl:inline-flex rounded-md border border-[#cfc7b8] bg-[#faf8f3] p-0.5 text-[11px] font-semibold"
+            >
+              {(["all", "easy", "medium", "hard"] as const).map((tier) => (
+                <button
+                  key={tier}
+                  type="button"
+                  onClick={() => setDifficulty(tier)}
+                  className={`px-2 py-1 rounded capitalize transition-colors ${
+                    difficulty === tier
+                      ? "bg-[#1c2329] text-white"
+                      : "text-[#4a5560] hover:text-[#1c2329]"
+                  }`}
+                >
+                  {tier}
+                </button>
+              ))}
             </div>
 
             {/* Language Toggle */}
@@ -211,6 +241,17 @@ export function Masthead() {
                 className="px-3 py-1.5 rounded bg-[#b44323] text-white text-xs font-semibold"
               >
                 Level: {level}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const order = ["all", "easy", "medium", "hard"] as const;
+                  const next = order[(order.indexOf(difficulty) + 1) % 4];
+                  setDifficulty(next);
+                }}
+                className="px-3 py-1.5 rounded bg-[#1c2329] text-white text-xs font-semibold capitalize"
+              >
+                Tier: {difficulty}
               </button>
               <button
                 type="button"

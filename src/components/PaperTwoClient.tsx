@@ -2,7 +2,12 @@
 
 import React, { useMemo, useState } from "react";
 import { Bot, CheckCircle2, Eye, EyeOff, PenTool, Sparkles } from "lucide-react";
-import { useAppPrefs } from "./AppContext";
+import { useAppPrefs, type DifficultyChoice } from "./AppContext";
+import {
+  getDifficultyBadgeStyle,
+  getDifficultyLabel,
+  normalizeDifficulty,
+} from "@/lib/difficulty";
 import { EngineeringDiagrams } from "./EngineeringDiagrams";
 
 interface SubjectiveItem {
@@ -10,6 +15,7 @@ interface SubjectiveItem {
   subjectSlug: string;
   province: string;
   level: string;
+  difficulty?: string;
   marks: number;
   setNumber: number;
   questionEn: string;
@@ -36,19 +42,36 @@ interface EvaluationResult {
 export function PaperTwoClient({
   questions,
   initialLevel,
+  initialDifficulty,
   geminiConfigured,
 }: {
   questions: SubjectiveItem[];
   initialLevel?: string;
+  initialDifficulty?: string;
   geminiConfigured: boolean;
 }) {
-  const { province, level, setLevel, lang } = useAppPrefs();
+  const {
+    province,
+    level,
+    setLevel,
+    lang,
+    difficulty: globalDifficulty,
+    setDifficulty: setGlobalDifficulty,
+  } = useAppPrefs();
   const activeLevel =
     initialLevel === "4th" || initialLevel === "5th" ? initialLevel : level;
 
   const [selectedLevel, setSelectedLevel] = useState<"5th" | "4th">(
     activeLevel
   );
+  const [urlTier, setUrlTier] = useState<DifficultyChoice | null>(
+    initialDifficulty === "easy" ||
+      initialDifficulty === "medium" ||
+      initialDifficulty === "hard"
+      ? initialDifficulty
+      : null
+  );
+  const selectedDifficulty = urlTier ?? globalDifficulty;
   const [items, setItems] = useState<SubjectiveItem[]>(questions);
   const [activeIdx, setActiveIdx] = useState(0);
   const [drafts, setDrafts] = useState<Record<number, string>>({});
@@ -77,9 +100,11 @@ export function PaperTwoClient({
     return items.filter(
       (q) =>
         q.level === selectedLevel &&
-        (q.province === "both" || q.province === province)
+        (q.province === "both" || q.province === province) &&
+        (selectedDifficulty === "all" ||
+          normalizeDifficulty(q.difficulty) === selectedDifficulty)
     );
-  }, [items, selectedLevel, province]);
+  }, [items, selectedLevel, province, selectedDifficulty]);
 
   const activeQ = filtered[activeIdx] ?? filtered[0];
 
@@ -132,6 +157,8 @@ export function PaperTwoClient({
           subjectSlug: activeQ?.subjectSlug || "survey",
           province,
           level: selectedLevel,
+          difficulty:
+            selectedDifficulty === "all" ? "medium" : selectedDifficulty,
           count: 4,
         }),
       });
@@ -215,6 +242,34 @@ export function PaperTwoClient({
             </button>
           </div>
 
+          <div className="inline-flex rounded border border-[#cfc7b8] bg-[#faf8f3] p-0.5 text-xs font-semibold">
+            {(
+              [
+                { id: "all", label: "All Tiers" },
+                { id: "easy", label: "Easy" },
+                { id: "medium", label: "Medium" },
+                { id: "hard", label: "Hard" },
+              ] as const
+            ).map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => {
+                  setUrlTier(null);
+                  setGlobalDifficulty(t.id);
+                  setActiveIdx(0);
+                }}
+                className={`px-2.5 py-1.5 rounded ${
+                  selectedDifficulty === t.id
+                    ? "bg-[#1c2329] text-white"
+                    : "text-[#4a5560] hover:text-[#1c2329]"
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+
           <button
             type="button"
             onClick={handleGenerateSubjective}
@@ -258,13 +313,22 @@ export function PaperTwoClient({
                     : "border-[#cfc7b8] bg-[#f3efe6]/70 hover:bg-[#eae4d7]"
                 }`}
               >
-                <div className="flex items-center justify-between font-mono text-[11px] text-[#4a5560]">
+                <div className="flex items-center justify-between gap-1 font-mono text-[11px] text-[#4a5560]">
                   <span>
                     Q.{idx + 1} · {q.subjectSlug.toUpperCase()}
                   </span>
-                  <span className="font-semibold text-[#b44323]">
-                    {q.marks} Marks {hasEval ? "· Graded" : ""}
-                  </span>
+                  <div className="flex items-center gap-1.5">
+                    {q.difficulty && (
+                      <span
+                        className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${getDifficultyBadgeStyle(q.difficulty)}`}
+                      >
+                        {normalizeDifficulty(q.difficulty).toUpperCase()}
+                      </span>
+                    )}
+                    <span className="font-semibold text-[#b44323]">
+                      {q.marks}M{hasEval ? " ✓" : ""}
+                    </span>
+                  </div>
                 </div>
                 <p className="mt-1 text-xs font-medium text-[#1c2329] line-clamp-2">
                   {lang === "ne" ? q.questionNe : q.questionEn}
@@ -279,10 +343,19 @@ export function PaperTwoClient({
           <div className="lg:col-span-8 space-y-5">
             <div className="rounded-md border border-[#cfc7b8] bg-[#faf8f3] p-6">
               <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#e0d9ca] font-mono text-xs text-[#4a5560]">
-                <span>
-                  QUESTION #{activeIdx + 1} OF {filtered.length} ·{" "}
-                  {activeQ.subjectSlug.toUpperCase()}
-                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span>
+                    QUESTION #{activeIdx + 1} OF {filtered.length} ·{" "}
+                    {activeQ.subjectSlug.toUpperCase()}
+                  </span>
+                  {activeQ.difficulty && (
+                    <span
+                      className={`rounded border px-2 py-0.5 font-semibold ${getDifficultyBadgeStyle(activeQ.difficulty)}`}
+                    >
+                      {getDifficultyLabel(activeQ.difficulty, lang)}
+                    </span>
+                  )}
+                </div>
                 <span className="rounded bg-[#b44323] px-2.5 py-0.5 text-white font-semibold">
                   {activeQ.marks} Marks
                 </span>

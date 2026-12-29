@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 export default async function MockExamsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ blueprint?: string }>;
+  searchParams: Promise<{ blueprint?: string; difficulty?: string }>;
 }) {
   const sp = await searchParams;
   const blueprints = await listBlueprints();
@@ -16,6 +16,7 @@ export default async function MockExamsPage({
     <MockExamClient
       blueprints={blueprints}
       initialBlueprintSlug={sp.blueprint}
+      initialDifficulty={sp.difficulty}
     />
   );
 }

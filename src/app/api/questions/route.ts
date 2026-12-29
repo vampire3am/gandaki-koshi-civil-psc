@@ -9,6 +9,7 @@ export async function GET(request: NextRequest) {
     const province = searchParams.get("province") ?? undefined;
     const level = searchParams.get("level") ?? undefined;
     const sectionBucket = searchParams.get("bucket") ?? undefined;
+    const difficulty = searchParams.get("difficulty") ?? undefined;
     const excludeRaw = searchParams.get("excludeIds") ?? "";
     const excludeIds = excludeRaw
       .split(",")
@@ -24,6 +25,7 @@ export async function GET(request: NextRequest) {
       province,
       level,
       sectionBucket,
+      difficulty,
       excludeIds,
       limit,
     });

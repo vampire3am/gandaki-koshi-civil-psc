@@ -10,6 +10,11 @@ import {
   Sparkles,
 } from "lucide-react";
 import { useAppPrefs } from "./AppContext";
+import {
+  getDifficultyBadgeStyle,
+  getDifficultyLabel,
+  normalizeDifficulty,
+} from "@/lib/difficulty";
 import { EngineeringDiagrams } from "./EngineeringDiagrams";
 import type {
   ChapterCodeRef,
@@ -37,6 +42,7 @@ interface ChapterData {
 
 interface SampleObj {
   id: number;
+  difficulty?: string;
   questionEn: string;
   questionNe: string;
   optionsEn: string[];
@@ -50,6 +56,7 @@ interface SampleObj {
 interface SampleSubj {
   id: number;
   level: string;
+  difficulty?: string;
   marks: number;
   questionEn: string;
   questionNe: string;
@@ -75,11 +82,24 @@ export function ChapterReaderClient({
   sampleQuestions: SampleObj[];
   sampleSubjective: SampleSubj[];
 }) {
-  const { province, level, lang } = useAppPrefs();
+  const {
+    province,
+    level,
+    lang,
+    difficulty: tierFilter,
+    setDifficulty: setTierFilter,
+  } = useAppPrefs();
   const [selectedAnswers, setSelectedAnswers] = useState<
     Record<number, number>
   >({});
   const [revealedSubj, setRevealedSubj] = useState<Record<number, boolean>>({});
+
+  const filteredSampleQuestions =
+    tierFilter === "all"
+      ? sampleQuestions
+      : sampleQuestions.filter(
+          (q) => normalizeDifficulty(q.difficulty) === tierFilter
+        );
 
   // Quick Gemini Tutor inside chapter
   const [tutorQuery, setTutorQuery] = useState("");
@@ -336,19 +356,51 @@ export function ChapterReaderClient({
       {/* Subject Tick Drill */}
       {sampleQuestions.length > 0 && (
         <section className="no-print mt-12 pt-8 border-t border-[#cfc7b8] space-y-4">
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-[family-name:var(--font-spectral)] text-2xl font-semibold text-[#1c2329]">
               Quick Tick Drill · {subject.nameEn}
             </h2>
-            <Link
-              href={`/tick-practice?subject=${subject.slug}`}
-              className="text-sm font-semibold text-[#b44323] hover:underline"
-            >
-              Open Full Tick Mode →
-            </Link>
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="inline-flex rounded border border-[#cfc7b8] bg-[#faf8f3] p-0.5 text-xs font-semibold">
+                {(["all", "easy", "medium", "hard"] as const).map((t) => (
+                  <button
+                    key={t}
+                    type="button"
+                    onClick={() => setTierFilter(t)}
+                    className={`px-2.5 py-1 rounded uppercase ${
+                      tierFilter === t
+                        ? "bg-[#b44323] text-white"
+                        : "text-[#4a5560] hover:text-[#1c2329]"
+                    }`}
+                  >
+                    {t}
+                  </button>
+                ))}
+              </div>
+              <Link
+                href={`/tick-practice?subject=${subject.slug}${tierFilter !== "all" ? `&difficulty=${tierFilter}` : ""}`}
+                className="text-sm font-semibold text-[#b44323] hover:underline"
+              >
+                Open Full Tick Mode →
+              </Link>
+            </div>
           </div>
+          {filteredSampleQuestions.length === 0 ? (
+            <div className="rounded border border-[#cfc7b8] bg-[#faf8f3] p-4 text-xs text-[#4a5560] flex items-center justify-between gap-2">
+              <span>
+                No seeded sample questions match &ldquo;{tierFilter.toUpperCase()}&rdquo; in this chapter preview — open Full Tick Mode to generate unlimited {tierFilter.toUpperCase()} questions with Gemini AI.
+              </span>
+              <button
+                type="button"
+                onClick={() => setTierFilter("all")}
+                className="rounded border border-[#cfc7b8] bg-[#f3efe6] px-2.5 py-1 font-semibold text-[#1c2329] shrink-0"
+              >
+                Show All Tiers
+              </button>
+            </div>
+          ) : null}
           <div className="space-y-4">
-            {sampleQuestions.map((q, qIdx) => {
+            {filteredSampleQuestions.map((q, qIdx) => {
               const picked = selectedAnswers[q.id];
               const answered = picked !== undefined;
               return (
@@ -356,8 +408,17 @@ export function ChapterReaderClient({
                   key={q.id}
                   className="rounded-md border border-[#cfc7b8] bg-[#faf8f3] p-5"
                 >
-                  <div className="flex items-center justify-between text-xs font-mono text-[#4a5560] mb-2">
-                    <span>Q.{qIdx + 1}</span>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-[#4a5560] mb-2">
+                    <div className="flex items-center gap-2">
+                      <span>Q.{qIdx + 1}</span>
+                      {q.difficulty && (
+                        <span
+                          className={`rounded border px-2 py-0.5 font-semibold ${getDifficultyBadgeStyle(q.difficulty)}`}
+                        >
+                          {getDifficultyLabel(q.difficulty, lang)}
+                        </span>
+                      )}
+                    </div>
                     <span>{q.codeRef}</span>
                   </div>
                   <p className="font-medium text-base text-[#1c2329]">
@@ -426,10 +487,19 @@ export function ChapterReaderClient({
               key={sq.id}
               className="rounded-md border border-[#cfc7b8] bg-[#faf8f3] p-5 space-y-3"
             >
-              <div className="flex items-center justify-between text-xs font-mono text-[#4a5560]">
-                <span>
-                  {sq.level.toUpperCase()} LEVEL · PAPER II
-                </span>
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-[#4a5560]">
+                <div className="flex items-center gap-2">
+                  <span>
+                    {sq.level.toUpperCase()} LEVEL · PAPER II
+                  </span>
+                  {sq.difficulty && (
+                    <span
+                      className={`rounded border px-2 py-0.5 font-semibold ${getDifficultyBadgeStyle(sq.difficulty)}`}
+                    >
+                      {getDifficultyLabel(sq.difficulty, lang)}
+                    </span>
+                  )}
+                </div>
                 <span className="font-semibold text-[#b44323]">
                   [{sq.marks} Marks]
                 </span>

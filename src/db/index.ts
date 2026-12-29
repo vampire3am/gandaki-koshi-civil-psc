@@ -73,6 +73,7 @@ CREATE TABLE IF NOT EXISTS subjective_questions (
   province TEXT NOT NULL DEFAULT 'both',
   level TEXT NOT NULL DEFAULT '5th',
   paper TEXT NOT NULL DEFAULT 'paper2',
+  difficulty TEXT NOT NULL DEFAULT 'medium',
   marks INTEGER NOT NULL DEFAULT 5,
   set_number INTEGER NOT NULL DEFAULT 1,
   question_hash TEXT,
@@ -141,6 +142,7 @@ CREATE TABLE IF NOT EXISTS ai_generation_logs (
 
 ALTER TABLE objective_questions ADD COLUMN IF NOT EXISTS question_hash TEXT;
 ALTER TABLE subjective_questions ADD COLUMN IF NOT EXISTS question_hash TEXT;
+ALTER TABLE subjective_questions ADD COLUMN IF NOT EXISTS difficulty TEXT NOT NULL DEFAULT 'medium';
 `;
 
 async function createDbInstance(): Promise<AppDatabase> {

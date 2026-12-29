@@ -6,12 +6,14 @@ export type ProvinceChoice = "gandaki" | "koshi";
 export type LevelChoice = "5th" | "4th";
 export type LangChoice = "en" | "ne";
 export type ExamModeChoice = "custom_blueprint" | "official_ppsc";
+export type DifficultyChoice = "all" | "easy" | "medium" | "hard";
 
 interface AppPrefsSnapshot {
   province: ProvinceChoice;
   level: LevelChoice;
   lang: LangChoice;
   examMode: ExamModeChoice;
+  difficulty: DifficultyChoice;
 }
 
 interface AppContextValue extends AppPrefsSnapshot {
@@ -19,6 +21,7 @@ interface AppContextValue extends AppPrefsSnapshot {
   setLevel: (l: LevelChoice) => void;
   setLang: (l: LangChoice) => void;
   setExamMode: (m: ExamModeChoice) => void;
+  setDifficulty: (d: DifficultyChoice) => void;
 }
 
 const DEFAULT_PREFS: AppPrefsSnapshot = {
@@ -26,6 +29,7 @@ const DEFAULT_PREFS: AppPrefsSnapshot = {
   level: "5th",
   lang: "en",
   examMode: "custom_blueprint",
+  difficulty: "all",
 };
 
 const STORAGE_KEY = "gk_civil_prefs";
@@ -59,6 +63,13 @@ function readFromStorage(): AppPrefsSnapshot {
           parsed.examMode === "custom_blueprint"
             ? parsed.examMode
             : DEFAULT_PREFS.examMode,
+        difficulty:
+          parsed.difficulty === "easy" ||
+          parsed.difficulty === "medium" ||
+          parsed.difficulty === "hard" ||
+          parsed.difficulty === "all"
+            ? parsed.difficulty
+            : DEFAULT_PREFS.difficulty,
       };
     }
   } catch {
@@ -102,6 +113,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setLevel: (level) => updatePrefs({ level }),
         setLang: (lang) => updatePrefs({ lang }),
         setExamMode: (examMode) => updatePrefs({ examMode }),
+        setDifficulty: (difficulty) => updatePrefs({ difficulty }),
       }}
     >
       {children}

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import dns from "node:dns";
 import { GoogleGenAI } from "@google/genai";
 import { z } from "zod";
+import { normalizeDifficulty, type DifficultyTier } from "./difficulty";
 
 try {
   dns.setDefaultResultOrder("ipv4first");
@@ -21,8 +22,8 @@ const GENERATED_MCQ_SCHEMA = z.object({
       explanationNe: z.string().min(6),
       codeRef: z.string().min(2),
       difficulty: z
-        .enum(["foundation", "standard", "advanced"])
-        .default("standard"),
+        .enum(["easy", "medium", "hard", "foundation", "standard", "advanced"])
+        .default("medium"),
     })
   ),
 });
@@ -33,6 +34,7 @@ const GENERATED_SUBJECTIVE_SCHEMA = z.object({
       marks: z.number().int().refine((v) => v === 5 || v === 10, {
         message: "Marks must be 5 or 10",
       }),
+      difficulty: z.enum(["easy", "medium", "hard"]).default("medium"),
       questionEn: z.string().min(12),
       questionNe: z.string().min(6),
       modelAnswerEn: z.string().min(40),
@@ -165,6 +167,16 @@ async function generateJsonWithFallback(
   throw lastError;
 }
 
+function getTierCalibrationPrompt(tier: DifficultyTier): string {
+  if (tier === "easy") {
+    return "DIFFICULTY = EASY (HARDEST FOUNDATIONAL TRAPS): Do NOT write trivial textbook definitions. Write the hardest, trickiest, highest-yield past-year PPSC foundational questions that catch 70% of students via exact limits, exceptions, units, and clause traps (e.g., IS 456 bond increase %, NBC 205 min sizes, NRS 2070 single-lane vs 2-lane width, PPA 2063 notice/validity days, Gandaki/Koshi tricky districts/rivers).";
+  }
+  if (tier === "hard") {
+    return "DIFFICULTY = HARD (ABSOLUTE HARDEST RANK-DECIDER): Write the toughest rank-deciding past-year and probable upcoming Nepal/Gandaki/Koshi PPSC questions — multi-step civil engineering numericals, combined corrections, T-beam/singly-vs-doubly limits, Terzaghi water-table/net capacity, hydraulic jump, super-elevation friction checks, prismoidal vs trapezoidal error, NBC 105 ULS/SLS drift, and tricky variation/audit legal cases.";
+  }
+  return "DIFFICULTY = MEDIUM (HARDEST APPLIED MEDIUM TIER): Write the hardest possible Medium-tier past-year PPSC questions — multi-condition conceptual distinctions, 1–2 step field calculations (reciprocal leveling, Khosla/Lacey/Duty-Delta, PERT σ², sedimentation detention volume, centerline T-junction deduction, PPR performance security below-15% rule, LGOA Ashar 10/7-step specifics).";
+}
+
 export async function generateObjectiveBatchWithGemini(params: {
   subjectSlug: string;
   subjectNameEn: string;
@@ -173,12 +185,13 @@ export async function generateObjectiveBatchWithGemini(params: {
   level: "5th" | "4th" | "both";
   sectionBucket: "technical" | "drawing" | "gk" | "pm";
   count: number;
-  difficulty: "foundation" | "standard" | "advanced";
+  difficulty: string;
   focusTopic?: string;
   excludeStems?: string[];
   examFocus?: "high_yield_mix" | "past_year_pattern" | "upcoming_trend";
 }) {
   const client = getClient();
+  const tier = normalizeDifficulty(params.difficulty);
 
   if (!client) {
     return {
@@ -203,7 +216,7 @@ export async function generateObjectiveBatchWithGemini(params: {
       ? "Focus on high-frequency past-year Nepal / Gandaki / Koshi PPSC repeated exam concepts and exact numerical/code limits."
       : params.examFocus === "upcoming_trend"
         ? "Focus on likely upcoming-year PPSC questions: NBC 105:2020 / NBC 205:2024 seismic rules, 16th Periodic Plan (2081/82-2085/86), NDWQS 2079, NRS 2070, PPA 2063 / PPR 2064 amendments, LGOA 2074, and Gandaki/Koshi recent infrastructure."
-        : "Mix high-yield past-year PPSC pattern questions with probable upcoming-year Nepal engineering, code, and governance questions.";
+        : "Blend high-yield past-year PPSC exam questions with probable upcoming-year Nepal engineering, code, and governance questions.";
 
   const prompt = `You are a senior Nepal Public Service Commission (Lok Sewa Aayog) Civil Engineering examiner for ${
     params.province === "both"
@@ -219,13 +232,13 @@ export async function generateObjectiveBatchWithGemini(params: {
 
 Subject: ${params.subjectNameEn} (${params.subjectNameNe}) [slug: ${params.subjectSlug}]
 Section Bucket: ${params.sectionBucket}
-Difficulty: ${params.difficulty}
+Tier Calibration: ${getTierCalibrationPrompt(tier)}
 Count: ${params.count} completely unique, non-repeating questions
 ${params.focusTopic ? `Specific Focus Topic: ${params.focusTopic}` : ""}
 Exam Strategy: ${focusDirective}
 ${excludeBlock}
 Requirements:
-1. Every single question must be sharp, unambiguous, high-yield, and directly testable in Gandaki or Koshi Province PSC (IS 456:2000, NBC 105/205, NRS 2070, DoR/DUDBC Norms, NDWQS 2079, PPA 2063/PPR 2064, Prevention of Corruption Act 2059, LGOA 2074, Good Governance Act 2064, 16th Periodic Plan, Nepal/Gandaki/Koshi geography & projects).
+1. Every single question must be sharp, unambiguous, high-yield, past-year relevant, and directly useful for passing Gandaki or Koshi Province PSC.
 2. Provide accurate bilingual text: crisp technical English ("questionEn", "optionsEn", "explanationEn") and natural Nepali Devanagari ("questionNe", "optionsNe", "explanationNe").
 3. Explanations must be concise and to the point (the exact formula, clause, number, or rule that answers the question immediately).
 4. Each question has exactly 4 options and one verified correctIndex (0..3).
@@ -243,7 +256,7 @@ Return ONLY valid JSON matching:
       "explanationEn": "...",
       "explanationNe": "...",
       "codeRef": "...",
-      "difficulty": "${params.difficulty}"
+      "difficulty": "${tier}"
     }
   ]
 }`;
@@ -253,8 +266,8 @@ Return ONLY valid JSON matching:
   return {
     usedGemini: true,
     model,
-    questions: parsed.questions,
-    notice: `Generated ${parsed.questions.length} fresh high-yield bilingual questions with ${model}.`,
+    questions: parsed.questions.map((q) => ({ ...q, difficulty: tier })),
+    notice: `Generated ${parsed.questions.length} fresh ${tier.toUpperCase()} high-yield bilingual questions with ${model}.`,
   };
 }
 
@@ -265,10 +278,12 @@ export async function generateSubjectiveBatchWithGemini(params: {
   province: "gandaki" | "koshi" | "both";
   level: "5th" | "4th";
   count: number;
+  difficulty?: string;
   marks?: 5 | 10;
   excludeStems?: string[];
 }) {
   const client = getClient();
+  const tier = normalizeDifficulty(params.difficulty ?? "medium");
 
   if (!client) {
     return {
@@ -297,6 +312,7 @@ export async function generateSubjectiveBatchWithGemini(params: {
 Generate ${params.count} brand-new, high-yield Paper II subjective exam questions (reflecting past-year PPSC questions and upcoming exam trends) for:
 Subject: ${params.subjectNameEn} (${params.subjectNameNe})
 Province: ${params.province}
+Tier Calibration: ${getTierCalibrationPrompt(tier)}
 Marks: ${params.marks ?? "Mix of 5-mark and 10-mark questions"}
 ${excludeBlock}
 Requirements:
@@ -310,6 +326,7 @@ Return ONLY valid JSON:
   "questions": [
     {
       "marks": 5,
+      "difficulty": "${tier}",
       "questionEn": "...",
       "questionNe": "...",
       "modelAnswerEn": "...",
@@ -326,8 +343,8 @@ Return ONLY valid JSON:
   return {
     usedGemini: true,
     model,
-    questions: parsed.questions,
-    notice: `Generated ${parsed.questions.length} fresh Paper II subjective questions with ${model}.`,
+    questions: parsed.questions.map((q) => ({ ...q, difficulty: tier })),
+    notice: `Generated ${parsed.questions.length} fresh ${tier.toUpperCase()} Paper II subjective questions with ${model}.`,
   };
 }
 

@@ -118,6 +118,7 @@ export const subjectiveQuestions = pgTable("subjective_questions", {
   province: text("province").notNull().default("both"),
   level: text("level").notNull().default("5th"), // '5th' | '4th' | 'both'
   paper: text("paper").notNull().default("paper2"),
+  difficulty: text("difficulty").notNull().default("medium"), // 'easy' | 'medium' | 'hard'
   marks: integer("marks").notNull().default(5), // 5 | 10
   setNumber: integer("set_number").notNull().default(1), // 1..16
   questionHash: text("question_hash"),

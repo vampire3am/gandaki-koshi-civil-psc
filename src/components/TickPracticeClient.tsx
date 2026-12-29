@@ -9,7 +9,12 @@ import {
   Sparkles,
   XCircle,
 } from "lucide-react";
-import { useAppPrefs } from "./AppContext";
+import { useAppPrefs, type DifficultyChoice } from "./AppContext";
+import {
+  getDifficultyBadgeStyle,
+  getDifficultyLabel,
+  normalizeDifficulty,
+} from "@/lib/difficulty";
 
 interface TickQuestion {
   id: number;
@@ -77,17 +82,32 @@ export function TickPracticeClient({
   initialQuestions,
   subjects,
   initialSubject = "all",
+  initialDifficulty,
   geminiConfigured,
 }: {
   initialQuestions: TickQuestion[];
   subjects: SubjectOpt[];
   initialSubject?: string;
+  initialDifficulty?: string;
   geminiConfigured: boolean;
 }) {
-  const { province, level, lang } = useAppPrefs();
+  const {
+    province,
+    level,
+    lang,
+    difficulty: globalDifficulty,
+    setDifficulty: setGlobalDifficulty,
+  } = useAppPrefs();
   const [questions, setQuestions] = useState<TickQuestion[]>(initialQuestions);
   const [subjectFilter, setSubjectFilter] = useState(initialSubject);
-  const [difficultyFilter, setDifficultyFilter] = useState("all");
+  const [urlTier, setUrlTier] = useState<DifficultyChoice | null>(
+    initialDifficulty === "easy" ||
+      initialDifficulty === "medium" ||
+      initialDifficulty === "hard"
+      ? initialDifficulty
+      : null
+  );
+  const difficultyFilter = urlTier ?? globalDifficulty;
   const [examFocus, setExamFocus] = useState<
     "high_yield_mix" | "past_year_pattern" | "upcoming_trend"
   >("high_yield_mix");
@@ -111,7 +131,10 @@ export function TickPracticeClient({
       if (subjectFilter !== "all" && q.subjectSlug !== subjectFilter) {
         return false;
       }
-      if (difficultyFilter !== "all" && q.difficulty !== difficultyFilter) {
+      if (
+        difficultyFilter !== "all" &&
+        normalizeDifficulty(q.difficulty) !== difficultyFilter
+      ) {
         return false;
       }
       if (q.province !== "both" && q.province !== province) return false;
@@ -153,7 +176,7 @@ export function TickPracticeClient({
             level,
             count,
             difficulty:
-              difficultyFilter === "all" ? "standard" : difficultyFilter,
+              difficultyFilter === "all" ? "medium" : difficultyFilter,
             examFocus,
           }),
         });
@@ -360,15 +383,16 @@ export function TickPracticeClient({
           <select
             value={difficultyFilter}
             onChange={(e) => {
-              setDifficultyFilter(e.target.value);
+              setUrlTier(null);
+              setGlobalDifficulty(e.target.value as DifficultyChoice);
               setCurrentIdx(0);
             }}
             className="w-full rounded border border-[#cfc7b8] bg-[#f3efe6] px-3 py-2 text-sm"
           >
-            <option value="all">All</option>
-            <option value="foundation">Foundation</option>
-            <option value="standard">Standard</option>
-            <option value="advanced">Advanced</option>
+            <option value="all">All Tiers (Easy / Med / Hard)</option>
+            <option value="easy">Easy · Hardest Past-Year Traps</option>
+            <option value="medium">Medium · Hardest Applied PSC</option>
+            <option value="hard">Hard · Rank-Decider Hardest</option>
           </select>
         </div>
 
@@ -423,7 +447,12 @@ export function TickPracticeClient({
               TICK #{safeIdx + 1} OF {filtered.length} ·{" "}
               {active.subjectSlug.toUpperCase()}
             </span>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span
+                className={`rounded border px-2 py-0.5 font-semibold ${getDifficultyBadgeStyle(active.difficulty)}`}
+              >
+                {getDifficultyLabel(active.difficulty, lang)}
+              </span>
               <span className="rounded bg-[#eae4d7] px-2 py-0.5 text-[#1c2329]">
                 {active.codeRef}
               </span>

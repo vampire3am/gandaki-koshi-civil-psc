@@ -115,6 +115,7 @@ export async function queryObjectiveQuestions(filters: {
   province?: string;
   level?: string;
   sectionBucket?: string;
+  difficulty?: string;
   excludeIds?: number[];
   limit?: number;
 }) {
@@ -126,6 +127,8 @@ export async function queryObjectiveQuestions(filters: {
     .orderBy(desc(objectiveQuestions.id));
 
   const excludeSet = new Set(filters.excludeIds ?? []);
+  const normDiff = (d: string) =>
+    d === "foundation" ? "easy" : d === "standard" ? "medium" : d === "advanced" ? "hard" : d;
 
   const filtered = all.filter((q) => {
     if (excludeSet.has(q.id)) return false;
@@ -159,16 +162,24 @@ export async function queryObjectiveQuestions(filters: {
     ) {
       return false;
     }
+    if (
+      filters.difficulty &&
+      filters.difficulty !== "all" &&
+      normDiff(q.difficulty) !== normDiff(filters.difficulty)
+    ) {
+      return false;
+    }
     return true;
   });
 
-  return filtered.slice(0, filters.limit ?? 200);
+  return filtered.slice(0, filters.limit ?? 250);
 }
 
 export async function assembleExamPaper(
   blueprintSlug: string,
   province?: string,
-  excludeIds: Set<number> = new Set()
+  excludeIds: Set<number> = new Set(),
+  difficulty: string = "all"
 ) {
   await ensureSeeded();
   const db = await getDb();
@@ -179,6 +190,9 @@ export async function assembleExamPaper(
   if (!bp) return null;
 
   const targetProvince = province || bp.province;
+  const normDiff = (d: string) =>
+    d === "foundation" ? "easy" : d === "standard" ? "medium" : d === "advanced" ? "hard" : d;
+  const targetDiff = difficulty !== "all" ? normDiff(difficulty) : "all";
 
   if (bp.paper === "paper2") {
     const allSubj = await db
@@ -189,15 +203,30 @@ export async function assembleExamPaper(
 
     const filtered = allSubj.filter(
       (q) =>
-        targetProvince === "both" ||
-        q.province === "both" ||
-        q.province === targetProvince
+        (targetProvince === "both" ||
+          q.province === "both" ||
+          q.province === targetProvince) &&
+        (targetDiff === "all" || normDiff(q.difficulty) === targetDiff)
     );
+
+    const ordered =
+      filtered.length >= bp.totalQuestions
+        ? filtered
+        : [
+            ...filtered,
+            ...allSubj.filter(
+              (q) =>
+                !filtered.some((f) => f.id === q.id) &&
+                (targetProvince === "both" ||
+                  q.province === "both" ||
+                  q.province === targetProvince)
+            ),
+          ];
 
     return {
       blueprint: bp,
       objectiveQuestions: [],
-      subjectiveQuestions: filtered.slice(0, bp.totalQuestions),
+      subjectiveQuestions: ordered.slice(0, bp.totalQuestions),
     };
   }
 
@@ -206,10 +235,18 @@ export async function assembleExamPaper(
     .from(objectiveQuestions)
     .orderBy(desc(objectiveQuestions.id));
 
-  // Prioritize unseen questions first, then fallback to seen if needed to complete full count
+  // Prioritize unseen & requested difficulty tier first, then fill cleanly
+  const diffOrdered =
+    targetDiff === "all"
+      ? allObj
+      : [
+          ...allObj.filter((q) => normDiff(q.difficulty) === targetDiff),
+          ...allObj.filter((q) => normDiff(q.difficulty) !== targetDiff),
+        ];
+
   const unseenFirst = [
-    ...allObj.filter((q) => !excludeIds.has(q.id)),
-    ...allObj.filter((q) => excludeIds.has(q.id)),
+    ...diffOrdered.filter((q) => !excludeIds.has(q.id)),
+    ...diffOrdered.filter((q) => excludeIds.has(q.id)),
   ];
 
   const levelPool = unseenFirst.filter((q) => {
@@ -269,6 +306,7 @@ export async function listSubjectiveQuestions(filters: {
   level?: string;
   subjectSlug?: string;
   province?: string;
+  difficulty?: string;
 }) {
   await ensureSeeded();
   const db = await getDb();
@@ -276,6 +314,9 @@ export async function listSubjectiveQuestions(filters: {
     .select()
     .from(subjectiveQuestions)
     .orderBy(asc(subjectiveQuestions.level), asc(subjectiveQuestions.setNumber), desc(subjectiveQuestions.id));
+
+  const normDiff = (d: string) =>
+    d === "foundation" ? "easy" : d === "standard" ? "medium" : d === "advanced" ? "hard" : d;
 
   return all.filter((q) => {
     if (filters.level && filters.level !== "both" && q.level !== filters.level) {
@@ -293,6 +334,13 @@ export async function listSubjectiveQuestions(filters: {
       filters.province !== "both" &&
       q.province !== "both" &&
       q.province !== filters.province
+    ) {
+      return false;
+    }
+    if (
+      filters.difficulty &&
+      filters.difficulty !== "all" &&
+      normDiff(q.difficulty) !== normDiff(filters.difficulty)
     ) {
       return false;
     }

@@ -1,5 +1,5 @@
 import { neon } from "@neondatabase/serverless";
-import { count } from "drizzle-orm";
+import { count, eq, inArray } from "drizzle-orm";
 import { getDb } from "./index";
 import {
   examBlueprints,
@@ -17,7 +17,10 @@ import { QUESTIONS_TECH_1 } from "@/data/questions-tech-1";
 import { QUESTIONS_TECH_2 } from "@/data/questions-tech-2";
 import { QUESTIONS_GK_PM } from "@/data/questions-gk-pm";
 import { QUESTIONS_EXTRA } from "@/data/questions-extra";
+import { QUESTIONS_HARDEST_TIERS } from "@/data/questions-hardest-tiers";
 import { SUBJECTIVE_QUESTIONS_SEED } from "@/data/questions-subjective";
+import { normalizeDifficulty } from "@/lib/difficulty";
+import { computeQuestionHash } from "@/lib/gemini";
 
 let _seedPromise: Promise<void> | null = null;
 
@@ -70,7 +73,7 @@ async function ensureNeonTablesExist() {
       level TEXT NOT NULL DEFAULT 'both',
       paper TEXT NOT NULL DEFAULT 'paper1',
       section_bucket TEXT NOT NULL DEFAULT 'technical',
-      difficulty TEXT NOT NULL DEFAULT 'standard',
+      difficulty TEXT NOT NULL DEFAULT 'medium',
       source_tag TEXT NOT NULL DEFAULT 'curated_reference',
       question_hash TEXT,
       question_en TEXT NOT NULL,
@@ -92,6 +95,7 @@ async function ensureNeonTablesExist() {
       province TEXT NOT NULL DEFAULT 'both',
       level TEXT NOT NULL DEFAULT '5th',
       paper TEXT NOT NULL DEFAULT 'paper2',
+      difficulty TEXT NOT NULL DEFAULT 'medium',
       marks INTEGER NOT NULL DEFAULT 5,
       set_number INTEGER NOT NULL DEFAULT 1,
       question_hash TEXT,
@@ -106,6 +110,7 @@ async function ensureNeonTablesExist() {
     )
   `;
   await sql`ALTER TABLE subjective_questions ADD COLUMN IF NOT EXISTS question_hash TEXT`;
+  await sql`ALTER TABLE subjective_questions ADD COLUMN IF NOT EXISTS difficulty TEXT NOT NULL DEFAULT 'medium'`;
   await sql`
     CREATE TABLE IF NOT EXISTS exam_blueprints (
       id SERIAL PRIMARY KEY,
@@ -171,14 +176,41 @@ export async function runSeed(force = false) {
 
   const existingSubjects = await db.select({ value: count() }).from(subjects);
   const subjectCount = Number(existingSubjects[0]?.value ?? 0);
+  const existingObjCount = Number(
+    (await db.select({ value: count() }).from(objectiveQuestions))[0]?.value ?? 0
+  );
 
-  if (!force && subjectCount >= SUBJECTS_SEED.length) {
-    const existingObj = await db
-      .select({ value: count() })
-      .from(objectiveQuestions);
-    if (Number(existingObj[0]?.value ?? 0) >= 130) {
-      return;
-    }
+  // Fast exit only if subjects, hardest-tier questions, AND difficulty normalization are already complete
+  const tierMarkerHash = computeQuestionHash(
+    QUESTIONS_HARDEST_TIERS[QUESTIONS_HARDEST_TIERS.length - 1].questionEn
+  );
+  const [tierMarkerRow, legacyDiffRow] = await Promise.all([
+    db
+      .select({ id: objectiveQuestions.id })
+      .from(objectiveQuestions)
+      .where(eq(objectiveQuestions.questionHash, tierMarkerHash))
+      .limit(1),
+    db
+      .select({ id: objectiveQuestions.id })
+      .from(objectiveQuestions)
+      .where(
+        inArray(objectiveQuestions.difficulty, [
+          "foundation",
+          "standard",
+          "advanced",
+        ])
+      )
+      .limit(1),
+  ]);
+
+  if (
+    !force &&
+    subjectCount >= SUBJECTS_SEED.length &&
+    existingObjCount >= 186 &&
+    tierMarkerRow.length > 0 &&
+    legacyDiffRow.length === 0
+  ) {
+    return;
   }
 
   for (const sub of SUBJECTS_SEED) {
@@ -253,29 +285,96 @@ export async function runSeed(force = false) {
       });
   }
 
-  const existingObjCount = Number(
-    (await db.select({ value: count() }).from(objectiveQuestions))[0]?.value ?? 0
+  // Normalize legacy difficulty values in DB if present
+  await db
+    .update(objectiveQuestions)
+    .set({ difficulty: "easy" })
+    .where(eq(objectiveQuestions.difficulty, "foundation"));
+  await db
+    .update(objectiveQuestions)
+    .set({ difficulty: "medium" })
+    .where(eq(objectiveQuestions.difficulty, "standard"));
+  await db
+    .update(objectiveQuestions)
+    .set({ difficulty: "hard" })
+    .where(eq(objectiveQuestions.difficulty, "advanced"));
+
+  // Deduplicate by questionHash when topping up existing Neon or PGlite DB
+  const existingRows = await db
+    .select({
+      questionEn: objectiveQuestions.questionEn,
+      questionHash: objectiveQuestions.questionHash,
+    })
+    .from(objectiveQuestions);
+
+  const knownObjHashes = new Set(
+    existingRows.map(
+      (r) => r.questionHash || computeQuestionHash(r.questionEn)
+    )
   );
-  if (force || existingObjCount === 0) {
-    const allObj = [
-      ...QUESTIONS_TECH_1,
-      ...QUESTIONS_TECH_2,
-      ...QUESTIONS_GK_PM,
-      ...QUESTIONS_EXTRA,
-    ];
-    for (let i = 0; i < allObj.length; i += 25) {
-      await db.insert(objectiveQuestions).values(allObj.slice(i, i + 25));
-    }
+
+  const allObj = [
+    ...QUESTIONS_TECH_1,
+    ...QUESTIONS_TECH_2,
+    ...QUESTIONS_GK_PM,
+    ...QUESTIONS_EXTRA,
+    ...QUESTIONS_HARDEST_TIERS,
+  ];
+
+  const missingObj = allObj
+    .map((q) => ({
+      ...q,
+      difficulty: normalizeDifficulty(q.difficulty),
+      questionHash: computeQuestionHash(q.questionEn),
+    }))
+    .filter((q) => {
+      if (!force && knownObjHashes.has(q.questionHash)) return false;
+      knownObjHashes.add(q.questionHash);
+      return true;
+    });
+
+  for (let i = 0; i < missingObj.length; i += 25) {
+    await db.insert(objectiveQuestions).values(missingObj.slice(i, i + 25));
   }
 
-  const existingSubjCount = Number(
-    (await db.select({ value: count() }).from(subjectiveQuestions))[0]?.value ?? 0
+  const existingSubjRows = await db
+    .select({
+      id: subjectiveQuestions.id,
+      marks: subjectiveQuestions.marks,
+      questionEn: subjectiveQuestions.questionEn,
+      questionHash: subjectiveQuestions.questionHash,
+    })
+    .from(subjectiveQuestions);
+
+  const knownSubjHashes = new Set(
+    existingSubjRows.map(
+      (r) => r.questionHash || computeQuestionHash(r.questionEn)
+    )
   );
-  if (force || existingSubjCount === 0) {
-    for (let i = 0; i < SUBJECTIVE_QUESTIONS_SEED.length; i += 16) {
+
+  const missingSubj = SUBJECTIVE_QUESTIONS_SEED.map((q) => ({
+    ...q,
+    difficulty: q.marks === 10 ? "hard" : q.setNumber % 3 === 1 ? "easy" : "medium",
+    questionHash: computeQuestionHash(q.questionEn),
+  })).filter((q) => {
+    if (!force && knownSubjHashes.has(q.questionHash)) return false;
+    knownSubjHashes.add(q.questionHash);
+    return true;
+  });
+
+  if (missingSubj.length > 0) {
+    for (let i = 0; i < missingSubj.length; i += 16) {
+      await db.insert(subjectiveQuestions).values(missingSubj.slice(i, i + 16));
+    }
+  } else if (existingSubjRows.length > 0) {
+    // Ensure existing subjective rows have meaningful easy/medium/hard tiers
+    for (const row of existingSubjRows) {
+      const inferred =
+        row.marks === 10 ? "hard" : row.id % 3 === 1 ? "easy" : "medium";
       await db
-        .insert(subjectiveQuestions)
-        .values(SUBJECTIVE_QUESTIONS_SEED.slice(i, i + 16));
+        .update(subjectiveQuestions)
+        .set({ difficulty: inferred })
+        .where(eq(subjectiveQuestions.id, row.id));
     }
   }
 }

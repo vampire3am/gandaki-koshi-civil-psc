@@ -53,6 +53,7 @@ export async function GET(request: NextRequest) {
       | "gandaki"
       | "koshi"
       | "both";
+    const difficulty = sp.get("difficulty") ?? "all";
     const fresh = sp.get("fresh") === "1";
     const excludeRaw = sp.get("excludeIds") ?? "";
     const excludeIds = new Set(
@@ -112,7 +113,7 @@ export async function GET(request: NextRequest) {
                   level: bp.level === "4th" ? "4th" : "5th",
                   sectionBucket: sec.bucket,
                   count: genCount,
-                  difficulty: "standard",
+                  difficulty: difficulty === "all" ? "medium" : difficulty,
                   examFocus: "high_yield_mix",
                   excludeStems: excludeStems.slice(0, 25),
                 }),
@@ -183,7 +184,8 @@ export async function GET(request: NextRequest) {
     const basePaper = await assembleExamPaper(
       blueprintSlug,
       province,
-      excludeIds
+      excludeIds,
+      difficulty
     );
     if (!basePaper) {
       return NextResponse.json(

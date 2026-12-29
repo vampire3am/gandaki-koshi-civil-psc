@@ -12,7 +12,7 @@ export const dynamic = "force-dynamic";
 export default async function HomePage() {
   const [subjects, sampleQuestions, stats] = await Promise.all([
     listSubjectsWithChapters(),
-    queryObjectiveQuestions({ limit: 8 }),
+    queryObjectiveQuestions({ limit: 30 }),
     getPlatformStats(),
   ]);
 
@@ -37,7 +37,7 @@ export default async function HomePage() {
         level: q.level as "both" | "5th" | "4th",
         paper: q.paper as "paper1" | "tick",
         sectionBucket: q.sectionBucket as "technical" | "drawing" | "gk" | "pm",
-        difficulty: q.difficulty as "foundation" | "standard" | "advanced",
+        difficulty: q.difficulty as "easy" | "medium" | "hard",
         sourceTag: "curated_reference",
         questionEn: q.questionEn,
         questionNe: q.questionNe,

@@ -23,8 +23,8 @@ const GenerateSchema = z.object({
   level: z.enum(["5th", "4th", "both"]).default("5th"),
   count: z.number().int().min(1).max(30).default(5),
   difficulty: z
-    .enum(["foundation", "standard", "advanced"])
-    .default("standard"),
+    .enum(["easy", "medium", "hard", "foundation", "standard", "advanced"])
+    .default("medium"),
   examFocus: z
     .enum(["high_yield_mix", "past_year_pattern", "upcoming_trend"])
     .default("high_yield_mix"),
@@ -202,6 +202,7 @@ export async function POST(request: NextRequest) {
       province: body.province,
       level: subjLevel,
       count: Math.min(body.count, 16),
+      difficulty: body.difficulty,
       marks: body.marks,
       excludeStems: existingSubj.map((r) => r.questionEn),
     });
@@ -229,6 +230,7 @@ export async function POST(request: NextRequest) {
         province: body.province,
         level: subjLevel,
         paper: "paper2",
+        difficulty: q.difficulty,
         marks: q.marks,
         setNumber: idx + 1,
         questionHash: computeQuestionHash(q.questionEn),
