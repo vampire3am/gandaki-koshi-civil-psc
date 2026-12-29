@@ -1,0 +1,190 @@
+{
+  "title": "Pick a look for Gandaki & Koshi Civil PSC Prep",
+  "question": "Choose the visual direction for the 5th Level Sub-Engineer & 4th Level Assistant Sub-Engineer preparation platform.",
+  "options": [
+    {
+      "id": "assigned",
+      "kind": "assigned",
+      "label": "Ashlar & Truss Folio",
+      "kicker": "THE ROLL",
+      "lineage": "Himalayan stone masonry & PWD engineering monographs (Gandaki-Koshi mountain roads, bridges, and canal works)",
+      "thesis": "A dressed-limestone engineering monograph with live Paper I tick drills and Paper II subjective workspaces right on the sheet.",
+      "palette": [
+        "#f3efe6",
+        "#1c2329",
+        "#b44323",
+        "#135e66",
+        "#e6dfd1"
+      ],
+      "materials": [
+        "limestone rag paper",
+        "drafted mortar rules",
+        "orthographic truss lines",
+        "province seals"
+      ],
+      "viewport": "Top province/level/language switcher over a drafted bridge-truss title sheet and live Paper I/II exam launcher with a working sample tick question.",
+      "risk": "Feels heavy if spacing and rule weights are not kept crisp.",
+      "raised": [
+        {
+          "from": "emigre-bitmap-specimen",
+          "raise": "Specimen-grade multi-scale typographic hierarchy across Paper I, Paper II, and subject library indices."
+        },
+        {
+          "from": "posters-covers-sleeves-hatch-show-print",
+          "raise": "Full-measure horizontal section bands with crisp ink contrast."
+        },
+        {
+          "from": "signals-instruments-split-flap-concourse",
+          "raise": "Strict tabular numerals and column alignment for timers, marks, and syllabus weightages."
+        },
+        {
+          "from": "operate-c-cracktro-scroller-queue",
+          "raise": "Clear foreground stillness and contrast separation for active questions."
+        },
+        {
+          "from": "stagecraft-theater-lighting-cyclorama-dawn",
+          "raise": "Discrete named readiness states (unstarted, drilling, exam-ready) using pattern and label, never color alone."
+        }
+      ],
+      "comp": ".impeccable/mocks/decision/assigned.png"
+    },
+    {
+      "id": "model-pick",
+      "kind": "pick",
+      "label": "Survey Field Book",
+      "kicker": "IMPECCABLE’S PICK",
+      "lineage": "Civil engineering leveling field books and millimeter cross-section pads",
+      "thesis": "A ruled field-survey notebook where formulas, tick drills, and subjective sets sit inside clean cross-section pages.",
+      "palette": [
+        "#f8f7f2",
+        "#14263b",
+        "#b84a24",
+        "#1d5c48"
+      ],
+      "materials": [
+        "millimeter grid paper",
+        "transit red ink",
+        "benchmark green",
+        "cloth spine"
+      ],
+      "viewport": "Field-book title block with province/level selector, instant MCQ drill card, and subject grid index.",
+      "risk": "Closer to the familiar notebook/stationery direction most civil study tools reach for.",
+      "comp": ".impeccable/mocks/decision/model-pick.png"
+    },
+    {
+      "id": "challenger-miura",
+      "kind": "challenger",
+      "catalogId": "paper-folds-pleats-deployable-miura-orbit-sheet",
+      "label": "Deployable Sheet",
+      "verdict": "competitive",
+      "lineage": "Origami-inspired deployable engineering fold sheets",
+      "thesis": "Folded PWD drawing sheets that unfold from compact subject packets into full-width exam and formula spreads.",
+      "palette": [
+        "#fafafa",
+        "#181a1f",
+        "#c9972c",
+        "#94a3b8"
+      ],
+      "materials": [
+        "matte white sheet",
+        "gold foil index",
+        "mountain/valley crease rules"
+      ],
+      "viewport": "Crease-scored index sheet with expandable province/level packets and live practice launch.",
+      "case": "Fuses well with folded civil engineering drawing sheets; narrowly trails Ashlar & Truss Folio on immediate Lok Sewa clarity.",
+      "risk": "Diagonal fold geometry can distract during dense bilingual GK and Public Management reading.",
+      "comp": ".impeccable/mocks/decision/challenger-miura.png",
+      "hero": "https://impeccable.style/worlds/cards/paper-folds-pleats-deployable-miura-orbit-sheet-hero.webp",
+      "board": "https://impeccable.style/worlds/cards/paper-folds-pleats-deployable-miura-orbit-sheet.webp"
+    },
+    {
+      "id": "challenger-emigre",
+      "kind": "challenger",
+      "catalogId": "emigre-bitmap-specimen",
+      "label": "Emigre Bitmap Specimen",
+      "verdict": "declined",
+      "lineage": "Emigre coarse bitmap type specimens",
+      "palette": ["#f5f5f3", "#111111", "#e11d48"],
+      "materials": ["newsprint", "bitmap pixels"],
+      "viewport": "Poster-scale pixel headlines over dense columns.",
+      "case": "Declined: coarse pixel type breaks Devanagari legibility and engineering formulas.",
+      "kept": "Multi-scale specimen hierarchy across syllabus sections.",
+      "hero": "https://impeccable.style/worlds/cards/emigre-bitmap-specimen-hero.webp"
+    },
+    {
+      "id": "challenger-hatch",
+      "kind": "challenger",
+      "catalogId": "posters-covers-sleeves-hatch-show-print",
+      "label": "Hatch Show Print",
+      "verdict": "declined",
+      "lineage": "Letterpress wood-type gig posters",
+      "palette": ["#f6eedc", "#1a1816", "#b91c1c", "#1e3a8a"],
+      "materials": ["poster stock", "wood-type ink"],
+      "viewport": "Stacked full-measure wood-type bands.",
+      "case": "Declined: concert broadside aesthetic clashes with technical civil codes and bilingual study.",
+      "kept": "Full-measure horizontal section bands.",
+      "hero": "https://impeccable.style/worlds/cards/posters-covers-sleeves-hatch-show-print-hero.webp"
+    },
+    {
+      "id": "challenger-splitflap",
+      "kind": "challenger",
+      "catalogId": "signals-instruments-split-flap-concourse",
+      "label": "Concourse Split-Flap",
+      "verdict": "declined",
+      "lineage": "Rail concourse split-flap departure boards",
+      "palette": ["#1c1f24", "#0f1115", "#f59e0b", "#ffffff"],
+      "materials": ["brushed steel", "matte flap tiles"],
+      "viewport": "Fixed-cell split-flap rows.",
+      "case": "Declined: fixed character cells truncate engineering questions and Nepali text.",
+      "kept": "Tabular numeral alignment for timers and mark weights.",
+      "hero": "https://impeccable.style/worlds/cards/signals-instruments-split-flap-concourse-hero.webp"
+    },
+    {
+      "id": "challenger-cracktro",
+      "kind": "challenger",
+      "catalogId": "operate-c-cracktro-scroller-queue",
+      "label": "Cracktro Scroller",
+      "verdict": "declined",
+      "lineage": "Emissive black cracktro title screens",
+      "palette": ["#060608", "#f4f1e8", "#f59e0b"],
+      "materials": ["emissive void", "bitmap baselines"],
+      "viewport": "Ruleless drifting text layers.",
+      "case": "Declined: ruleless dark void harms long reading and formula table comprehension.",
+      "kept": "Foreground stillness for active question focus.",
+      "hero": "https://impeccable.style/worlds/cards/operate-c-cracktro-scroller-queue-hero.webp"
+    },
+    {
+      "id": "challenger-cyclorama",
+      "kind": "challenger",
+      "catalogId": "stagecraft-theater-lighting-cyclorama-dawn",
+      "label": "Cyclorama Dawn",
+      "verdict": "declined",
+      "lineage": "Theater cyclorama lighting plots",
+      "palette": ["#0a0c12", "#1d4ed8", "#e11d48", "#f8fafc"],
+      "materials": ["horizon light washes", "stencil cues"],
+      "viewport": "Stacked dark-to-day light bands.",
+      "case": "Declined: theatrical lighting lacks the grounded clarity of civil engineering prep.",
+      "kept": "Discrete named readiness states with pattern and label.",
+      "hero": "https://impeccable.style/worlds/cards/stagecraft-theater-lighting-cyclorama-dawn-hero.webp"
+    }
+  ],
+  "reroll": {
+    "registers": ["safer", "bolder"]
+  },
+  "buildPath": {
+    "value": "comp",
+    "toggle": true
+  },
+  "canon": true,
+  "canonCard": {
+    "kind": "canon",
+    "label": "The category standard",
+    "thesis": "Clean crisp white-and-blue EdTech dashboard with standard cards and sidebar navigation.",
+    "palette": ["#ffffff", "#0f172a", "#2563eb", "#f1f5f9"],
+    "materials": ["clean cards", "sans-serif hierarchy"],
+    "viewport": "Hero headline with quick-start buttons above a subject grid and stats bar.",
+    "risk": "Indistinguishable from standard online test-prep portals by design.",
+    "comp": ".impeccable/mocks/decision/canon.png"
+  },
+  "steer": true
+}

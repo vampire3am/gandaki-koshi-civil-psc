@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 2,
+  "title": "Design System: Gandaki & Koshi Civil PSC Monograph",
+  "direction": "Ashlar & Truss Folio",
+  "seedReference": "seed:12ed5a70f8eaa0a0",
+  "colors": {
+    "ground": "#f3efe6",
+    "surface": "#faf8f3",
+    "mortar": "#eae4d7",
+    "ink": "#1c2329",
+    "quiet": "#4a5560",
+    "rule": "#cfc7b8",
+    "rust": "#b44323",
+    "teal": "#135e66"
+  },
+  "typography": {
+    "display": "Spectral",
+    "body": "Work Sans + Noto Sans Devanagari",
+    "mono": "JetBrains Mono"
+  }
+}

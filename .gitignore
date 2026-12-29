@@ -1,0 +1,26 @@
+# dependencies
+/node_modules
+/.pnp
+.pnp.js
+
+# next.js
+/.next/
+/out/
+
+# build & env
+.env
+.env*.local
+!.env.example
+.vercel
+tsconfig.tsbuildinfo
+next-env.d.ts
+
+# impeccable runtime / local
+.gemini/
+.impeccable/config.local.json
+.impeccable/review/
+.impeccable/live/
+.impeccable/mocks/
+
+# local fallback db
+/.local-pgdata/
