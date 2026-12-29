@@ -55,6 +55,11 @@ export async function GET(request: NextRequest) {
       | "both";
     const difficulty = sp.get("difficulty") ?? "all";
     const fresh = sp.get("fresh") === "1";
+    const countRaw = Number(sp.get("count") ?? "0");
+    const customCount =
+      Number.isFinite(countRaw) && countRaw >= 5 && countRaw <= 130
+        ? Math.round(countRaw)
+        : undefined;
     const excludeRaw = sp.get("excludeIds") ?? "";
     const excludeIds = new Set(
       excludeRaw
@@ -102,7 +107,18 @@ export async function GET(request: NextRequest) {
         const geminiResults = await Promise.all(
           uniqueBuckets.map(async (sec) => {
             const meta = BUCKET_META[sec.bucket];
-            const genCount = Math.min(sec.count, 4);
+            const bucketTarget = customCount
+              ? Math.max(
+                  1,
+                  Math.round(
+                    (sec.count / Math.max(1, bp.totalQuestions)) * customCount
+                  )
+                )
+              : sec.count;
+            const genCount = Math.min(
+              bucketTarget,
+              difficulty === "hard" ? 8 : 5
+            );
             try {
               const res = await Promise.race([
                 generateObjectiveBatchWithGemini({
@@ -185,7 +201,8 @@ export async function GET(request: NextRequest) {
       blueprintSlug,
       province,
       excludeIds,
-      difficulty
+      difficulty,
+      customCount
     );
     if (!basePaper) {
       return NextResponse.json(
@@ -194,25 +211,14 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    if (freshlyGenerated.length > 0 && basePaper.blueprint.paper === "paper1") {
-      const used = new Set(freshlyGenerated.map((q) => q.id));
-      const merged = [
-        ...freshlyGenerated,
-        ...basePaper.objectiveQuestions.filter((q) => !used.has(q.id)),
-      ].slice(0, basePaper.blueprint.totalQuestions);
-
-      return NextResponse.json({
-        ok: true,
-        freshGeneratedCount: freshlyGenerated.length,
-        blueprint: basePaper.blueprint,
-        objectiveQuestions: merged,
-        subjectiveQuestions: [],
-      });
-    }
+    const freshIdSet = new Set(freshlyGenerated.map((q) => q.id));
+    const includedFreshCount = basePaper.objectiveQuestions.filter((q) =>
+      freshIdSet.has(q.id)
+    ).length;
 
     return NextResponse.json({
       ok: true,
-      freshGeneratedCount: 0,
+      freshGeneratedCount: includedFreshCount,
       ...basePaper,
     });
   } catch (error) {

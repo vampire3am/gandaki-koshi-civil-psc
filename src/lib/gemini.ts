@@ -169,12 +169,12 @@ async function generateJsonWithFallback(
 
 function getTierCalibrationPrompt(tier: DifficultyTier): string {
   if (tier === "easy") {
-    return "DIFFICULTY = EASY (HARDEST FOUNDATIONAL TRAPS): Do NOT write trivial textbook definitions. Write the hardest, trickiest, highest-yield past-year PPSC foundational questions that catch 70% of students via exact limits, exceptions, units, and clause traps (e.g., IS 456 bond increase %, NBC 205 min sizes, NRS 2070 single-lane vs 2-lane width, PPA 2063 notice/validity days, Gandaki/Koshi tricky districts/rivers).";
+    return "DIFFICULTY = EASY (HARDEST FOUNDATIONAL TRAPS): NEVER write simple textbook recall. Write deceptive past-year PPSC trap questions that fail 75% of candidates through exact IS/NBC exceptions, unit switches (mm vs cm vs m, kN/m² vs MPa), sign inversions, and tricky statutory timelines (PPA 2063 / LGOA 2074 / Gandaki & Koshi geography).";
   }
   if (tier === "hard") {
-    return "DIFFICULTY = HARD (ABSOLUTE HARDEST RANK-DECIDER): Write the toughest rank-deciding past-year and probable upcoming Nepal/Gandaki/Koshi PPSC questions — multi-step civil engineering numericals, combined corrections, T-beam/singly-vs-doubly limits, Terzaghi water-table/net capacity, hydraulic jump, super-elevation friction checks, prismoidal vs trapezoidal error, NBC 105 ULS/SLS drift, and tricky variation/audit legal cases.";
+    return "DIFFICULTY = HARD (BRUTAL ZERO-MERCY RANK-BREAKER): Write EXCEEDINGLY HARD, deceptive UPSC-IES / GATE / Nepal PPSC rank-breaker questions designed so even a candidate studying 24 hours a day CANNOT casually score 40/50 under a 45-second timer! Combine 2-to-3 step engineering calculations with near-identical distractors born from classic mistake formulas (e.g. IS 456 1.6 vs 1.7 torsion factor, single vs double drainage 4x trap, Fe 500 0.133 vs Fe 415 0.138, Bowditch correction sign flip, prismoidal vs trapezoidal +ve error, NBC 105:2020 R_mu x Omega_u vs old code, PPA below-15% extra performance security on contract vs estimate price, Schedule 7 vs Schedule 9 Constitution traps). Avoid one-line definitions completely.";
   }
-  return "DIFFICULTY = MEDIUM (HARDEST APPLIED MEDIUM TIER): Write the hardest possible Medium-tier past-year PPSC questions — multi-condition conceptual distinctions, 1–2 step field calculations (reciprocal leveling, Khosla/Lacey/Duty-Delta, PERT σ², sedimentation detention volume, centerline T-junction deduction, PPR performance security below-15% rule, LGOA Ashar 10/7-step specifics).";
+  return "DIFFICULTY = MEDIUM (HARDEST APPLIED PSC): Write punishing Medium-tier applied past-year PPSC questions — multi-condition code comparisons, 2-step field calculations (two-peg test, Khosla/Lacey scaling, PERT variance vs SD, sedimentation surface overflow rate vs depth, centerline T-junction deduction, IGFM 2074 70:15:15 vs 50:25:25).";
 }
 
 export async function generateObjectiveBatchWithGemini(params: {

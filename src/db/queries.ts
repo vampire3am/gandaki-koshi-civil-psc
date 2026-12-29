@@ -175,19 +175,80 @@ export async function queryObjectiveQuestions(filters: {
   return filtered.slice(0, filters.limit ?? 250);
 }
 
+function scaleSectionsToCount<
+  T extends { label: string; labelNe: string; bucket: string; count: number; marksEach: number },
+>(sections: T[], targetTotal: number): T[] {
+  const baseTotal = sections.reduce((sum, s) => sum + s.count, 0);
+  if (!baseTotal || targetTotal === baseTotal) return sections;
+
+  const rawShares = sections.map((s) => (s.count / baseTotal) * targetTotal);
+  const floored = rawShares.map((v) =>
+    targetTotal >= sections.length ? Math.max(1, Math.floor(v)) : Math.floor(v)
+  );
+  let diff = targetTotal - floored.reduce((a, b) => a + b, 0);
+
+  const remainders = rawShares
+    .map((v, idx) => ({ idx, frac: v - Math.floor(v) }))
+    .sort((a, b) => b.frac - a.frac);
+
+  let ptr = 0;
+  while (diff > 0 && remainders.length > 0) {
+    floored[remainders[ptr % remainders.length].idx] += 1;
+    diff -= 1;
+    ptr += 1;
+  }
+  while (diff < 0 && remainders.length > 0) {
+    const idx = remainders[remainders.length - 1 - (ptr % remainders.length)].idx;
+    if (floored[idx] > (targetTotal >= sections.length ? 1 : 0)) {
+      floored[idx] -= 1;
+      diff += 1;
+    }
+    ptr += 1;
+    if (ptr > remainders.length * 4) break;
+  }
+
+  return sections.map((s, idx) => ({ ...s, count: floored[idx] }));
+}
+
 export async function assembleExamPaper(
   blueprintSlug: string,
   province?: string,
   excludeIds: Set<number> = new Set(),
-  difficulty: string = "all"
+  difficulty: string = "all",
+  customCount?: number
 ) {
   await ensureSeeded();
   const db = await getDb();
-  const [bp] = await db
+  const [bpRaw] = await db
     .select()
     .from(examBlueprints)
     .where(eq(examBlueprints.slug, blueprintSlug));
-  if (!bp) return null;
+  if (!bpRaw) return null;
+
+  const validCustomCount =
+    typeof customCount === "number" &&
+    Number.isFinite(customCount) &&
+    customCount >= 5 &&
+    customCount <= 130 &&
+    bpRaw.paper === "paper1"
+      ? Math.round(customCount)
+      : null;
+
+  const scaledSections = validCustomCount
+    ? scaleSectionsToCount(bpRaw.sections, validCustomCount)
+    : bpRaw.sections;
+  const effectiveTotal = scaledSections.reduce((s, x) => s + x.count, 0);
+  const bp = validCustomCount
+    ? {
+        ...bpRaw,
+        totalQuestions: effectiveTotal,
+        durationMinutes: Math.max(
+          5,
+          Math.round((bpRaw.durationMinutes / Math.max(1, bpRaw.totalQuestions)) * effectiveTotal)
+        ),
+        sections: scaledSections,
+      }
+    : bpRaw;
 
   const targetProvince = province || bp.province;
   const normDiff = (d: string) =>
@@ -235,21 +296,27 @@ export async function assembleExamPaper(
     .from(objectiveQuestions)
     .orderBy(desc(objectiveQuestions.id));
 
-  // Prioritize unseen & requested difficulty tier first, then fill cleanly
-  const diffOrdered =
-    targetDiff === "all"
-      ? allObj
-      : [
-          ...allObj.filter((q) => normDiff(q.difficulty) === targetDiff),
-          ...allObj.filter((q) => normDiff(q.difficulty) !== targetDiff),
-        ];
+  // Strict tier-first ordering: NEVER let an unseen easy question displace a hard question!
+  const diffRank = (rawDiff: string): number => {
+    if (targetDiff === "all") return 0;
+    const d = normDiff(rawDiff);
+    if (d === targetDiff) return 0;
+    if (targetDiff === "hard") return d === "medium" ? 1 : 2;
+    if (targetDiff === "medium") return d === "hard" ? 1 : 2;
+    return d === "medium" ? 1 : 2;
+  };
 
-  const unseenFirst = [
-    ...diffOrdered.filter((q) => !excludeIds.has(q.id)),
-    ...diffOrdered.filter((q) => excludeIds.has(q.id)),
-  ];
+  const ordered = [...allObj].sort((a, b) => {
+    const da = diffRank(a.difficulty);
+    const dbRank = diffRank(b.difficulty);
+    if (da !== dbRank) return da - dbRank;
+    const sa = excludeIds.has(a.id) ? 1 : 0;
+    const sb = excludeIds.has(b.id) ? 1 : 0;
+    if (sa !== sb) return sa - sb;
+    return b.id - a.id;
+  });
 
-  const levelPool = unseenFirst.filter((q) => {
+  const levelPool = ordered.filter((q) => {
     const provOk =
       targetProvince === "both" ||
       q.province === "both" ||
@@ -263,28 +330,54 @@ export async function assembleExamPaper(
     [];
 
   for (const sec of bp.sections) {
-    const candidates = levelPool.filter(
-      (q) =>
-        !usedIds.has(q.id) &&
-        (q.sectionBucket === sec.bucket ||
-          (sec.bucket === "technical" && q.sectionBucket === "drawing"))
-    );
-    // Fallback to unseenFirst across levels if level-specific pool has fewer items
-    const fallbackCandidates =
-      candidates.length >= sec.count
-        ? candidates
+    if (sec.count <= 0) continue;
+    const matchBucket = (q: (typeof allObj)[number]) =>
+      q.sectionBucket === sec.bucket ||
+      (sec.bucket === "technical" && q.sectionBucket === "drawing");
+
+    // 1. Exact level & province, prioritized by exact tier then unseen
+    const primary = levelPool.filter((q) => !usedIds.has(q.id) && matchBucket(q));
+    // 2. If still short, prefer exact difficulty across levels/provinces before relaxing difficulty
+    const crossLevelExactTier =
+      primary.length >= sec.count
+        ? primary
         : [
-            ...candidates,
-            ...unseenFirst.filter(
+            ...primary,
+            ...ordered.filter(
               (q) =>
                 !usedIds.has(q.id) &&
-                !candidates.some((c) => c.id === q.id) &&
-                (q.sectionBucket === sec.bucket ||
-                  (sec.bucket === "technical" && q.sectionBucket === "drawing"))
+                !primary.some((p) => p.id === q.id) &&
+                matchBucket(q) &&
+                diffRank(q.difficulty) === 0
+            ),
+          ];
+    // 3. Final fallback across remaining buckets/tiers so requested question count is always met
+    const fallbackCandidates =
+      crossLevelExactTier.length >= sec.count
+        ? crossLevelExactTier
+        : [
+            ...crossLevelExactTier,
+            ...ordered.filter(
+              (q) =>
+                !usedIds.has(q.id) &&
+                !crossLevelExactTier.some((c) => c.id === q.id) &&
+                matchBucket(q)
             ),
           ];
 
-    const picked = fallbackCandidates.slice(0, sec.count);
+    const finalPool =
+      fallbackCandidates.length >= sec.count
+        ? fallbackCandidates
+        : [
+            ...fallbackCandidates,
+            ...ordered.filter(
+              (q) =>
+                !usedIds.has(q.id) &&
+                !fallbackCandidates.some((c) => c.id === q.id)
+            ),
+          ];
+
+    const picked = finalPool.slice(0, sec.count);
     for (const q of picked) {
       usedIds.add(q.id);
       assembled.push({

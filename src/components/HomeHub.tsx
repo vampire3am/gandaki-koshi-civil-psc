@@ -73,6 +73,8 @@ export function HomeHub({
   const [launcherMode, setLauncherMode] = useState<LauncherMode>(
     level === "4th" ? "paper1-60" : "paper1-130"
   );
+  const [launcherCount, setLauncherCount] = useState<number>(50);
+  const [launcherSecPerQ, setLauncherSecPerQ] = useState<number>(45);
 
   // Live Sample Tick Question state (filters by selected difficulty tier)
   const [sampleIdx, setSampleIdx] = useState(0);
@@ -125,7 +127,7 @@ export function HomeHub({
     }
 
     router.push(
-      `/mock-exams?blueprint=${blueprintSlug}&province=${province}&difficulty=${difficulty}`
+      `/mock-exams?blueprint=${blueprintSlug}&province=${province}&difficulty=${difficulty}&count=${launcherCount}&secPerQ=${launcherSecPerQ}`
     );
   };
 
@@ -386,6 +388,39 @@ export function HomeHub({
                       {tier.label}
                     </button>
                   ))}
+                </div>
+              </div>
+
+              {/* Question Count & <=60s Speed Timer */}
+              <div className="grid grid-cols-1 sm:grid-cols-[110px_1fr] items-center gap-2">
+                <span className="font-mono text-xs uppercase tracking-wider text-[#4a5560]">
+                  {lang === "ne" ? "प्रश्न र समय" : "Q & PACE"}
+                </span>
+                <div className="grid grid-cols-2 gap-2">
+                  <select
+                    aria-label="Number of questions"
+                    value={launcherCount}
+                    onChange={(e) => setLauncherCount(Number(e.target.value))}
+                    className="h-9 rounded border border-[#cfc7b8] bg-[#f3efe6] px-2 text-xs font-mono font-semibold text-[#1c2329]"
+                  >
+                    <option value={25}>Ask: 25 Qs</option>
+                    <option value={50}>Ask: 50 Qs</option>
+                    <option value={60}>Ask: 60 Qs</option>
+                    <option value={100}>Ask: 100 Qs</option>
+                    <option value={130}>Ask: 130 Qs</option>
+                  </select>
+                  <select
+                    aria-label="Seconds per question"
+                    value={launcherSecPerQ}
+                    onChange={(e) => setLauncherSecPerQ(Number(e.target.value))}
+                    className="h-9 rounded border border-[#cfc7b8] bg-[#f3efe6] px-2 text-xs font-mono font-semibold text-[#b44323]"
+                  >
+                    <option value={20}>20s / Q (Blitz)</option>
+                    <option value={30}>30s / Q (Ultra)</option>
+                    <option value={45}>45s / Q (Hard)</option>
+                    <option value={60}>60s / Q (1 Min)</option>
+                    <option value={0}>Untimed Per-Q</option>
+                  </select>
                 </div>
               </div>
             </div>

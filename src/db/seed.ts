@@ -18,6 +18,7 @@ import { QUESTIONS_TECH_2 } from "@/data/questions-tech-2";
 import { QUESTIONS_GK_PM } from "@/data/questions-gk-pm";
 import { QUESTIONS_EXTRA } from "@/data/questions-extra";
 import { QUESTIONS_HARDEST_TIERS } from "@/data/questions-hardest-tiers";
+import { QUESTIONS_BRUTAL_HARD } from "@/data/questions-brutal-hard";
 import { SUBJECTIVE_QUESTIONS_SEED } from "@/data/questions-subjective";
 import { normalizeDifficulty } from "@/lib/difficulty";
 import { computeQuestionHash } from "@/lib/gemini";
@@ -180,9 +181,9 @@ export async function runSeed(force = false) {
     (await db.select({ value: count() }).from(objectiveQuestions))[0]?.value ?? 0
   );
 
-  // Fast exit only if subjects, hardest-tier questions, AND difficulty normalization are already complete
+  // Fast exit only if subjects, hardest + brutal-hard tier questions, AND difficulty normalization are already complete
   const tierMarkerHash = computeQuestionHash(
-    QUESTIONS_HARDEST_TIERS[QUESTIONS_HARDEST_TIERS.length - 1].questionEn
+    QUESTIONS_BRUTAL_HARD[QUESTIONS_BRUTAL_HARD.length - 1].questionEn
   );
   const [tierMarkerRow, legacyDiffRow] = await Promise.all([
     db
@@ -206,7 +207,7 @@ export async function runSeed(force = false) {
   if (
     !force &&
     subjectCount >= SUBJECTS_SEED.length &&
-    existingObjCount >= 186 &&
+    existingObjCount >= 240 &&
     tierMarkerRow.length > 0 &&
     legacyDiffRow.length === 0
   ) {
@@ -319,6 +320,7 @@ export async function runSeed(force = false) {
     ...QUESTIONS_GK_PM,
     ...QUESTIONS_EXTRA,
     ...QUESTIONS_HARDEST_TIERS,
+    ...QUESTIONS_BRUTAL_HARD,
   ];
 
   const missingObj = allObj

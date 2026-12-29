@@ -1,8 +1,8 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Clock, Flag, Play, CheckCircle2, AlertTriangle } from "lucide-react";
+import { Clock, Flag, Lock, Play, CheckCircle2, AlertTriangle } from "lucide-react";
 import { useAppPrefs, type DifficultyChoice } from "./AppContext";
 import { getDifficultyBadgeStyle, getDifficultyLabel } from "@/lib/difficulty";
 import type { BlueprintSection } from "@/db/schema";
@@ -43,10 +43,14 @@ export function MockExamClient({
   blueprints,
   initialBlueprintSlug,
   initialDifficulty,
+  initialCount,
+  initialSecPerQ,
 }: {
   blueprints: BlueprintItem[];
   initialBlueprintSlug?: string;
   initialDifficulty?: string;
+  initialCount?: number;
+  initialSecPerQ?: number;
 }) {
   const {
     province,
@@ -70,7 +74,20 @@ export function MockExamClient({
       : null
   );
   const selectedDifficulty = urlTier ?? globalDifficulty;
-  const [applyNegMarking, setApplyNegMarking] = useState(true);
+  const [customCount, setCustomCount] = useState<number | "default">(
+    initialCount && initialCount >= 5 && initialCount <= 130
+      ? Math.round(initialCount)
+      : "default"
+  );
+  const [secPerQ, setSecPerQ] = useState<number>(
+    initialSecPerQ !== undefined &&
+      initialSecPerQ >= 0 &&
+      initialSecPerQ <= 120
+      ? Math.round(initialSecPerQ)
+      : 45
+  );
+  const [strictLock, setStrictLock] = useState(true);
+  const [negRate, setNegRate] = useState<0 | 20 | 25 | 33>(20);
   const [freshMode, setFreshMode] = useState(true);
   const [loading, setLoading] = useState(false);
   const [examStarted, setExamStarted] = useState(false);
@@ -80,24 +97,140 @@ export function MockExamClient({
   );
   const [questions, setQuestions] = useState<AssembledQuestion[]>([]);
   const [answers, setAnswers] = useState<Record<number, number>>({});
+  const [timedOutIds, setTimedOutIds] = useState<Record<number, boolean>>({});
   const [flagged, setFlagged] = useState<Record<number, boolean>>({});
   const [currentIdx, setCurrentIdx] = useState(0);
   const [secondsLeft, setSecondsLeft] = useState(0);
+  const [qSecondsLeft, setQSecondsLeft] = useState(0);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
 
+  const answersRef = useRef<Record<number, number>>({});
+  const secondsLeftRef = useRef(0);
+  const qSecondsLeftRef = useRef(0);
+
   useEffect(() => {
-    if (!examStarted || submitted || secondsLeft <= 0) return;
-    const t = setInterval(() => {
-      setSecondsLeft((s) => {
-        if (s <= 1) {
-          clearInterval(t);
-          return 0;
+    answersRef.current = answers;
+  }, [answers]);
+
+  const submitExamInternal = useCallback(
+    async (
+      bp: BlueprintItem,
+      qs: AssembledQuestion[],
+      ansMap: Record<number, number>,
+      usedSecs: number
+    ) => {
+      setSubmitted(true);
+      try {
+        const existing = JSON.parse(
+          window.localStorage.getItem("gk_seen_q_ids") || "[]"
+        );
+        const merged = Array.from(
+          new Set([
+            ...(Array.isArray(existing) ? existing : []),
+            ...qs.map((q) => q.id),
+          ])
+        ).slice(-800);
+        window.localStorage.setItem("gk_seen_q_ids", JSON.stringify(merged));
+      } catch {
+        // ignore
+      }
+
+      let correct = 0;
+      let wrong = 0;
+      for (const q of qs) {
+        const picked = ansMap[q.id];
+        if (picked === undefined) continue;
+        if (picked === q.correctIndex) correct += 1;
+        else wrong += 1;
+      }
+
+      const netScore = Math.max(0, correct - wrong * (negRate / 100));
+
+      try {
+        const res = await fetch("/api/attempts", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            sessionKey: bp.slug,
+            province,
+            level: bp.level,
+            mode: bp.mode,
+            paper: "paper1",
+            totalQuestions: qs.length,
+            correctCount: correct,
+            score: Math.round(netScore),
+            maxScore: qs.length,
+            durationSeconds: Math.max(1, usedSecs),
+            details: { wrong, negRate, secPerQ },
+          }),
+        });
+        if (res.ok) {
+          setSavedNotice("Attempt recorded to PostgreSQL database.");
         }
-        return s - 1;
-      });
+      } catch {
+        // ignore offline save error
+      }
+    },
+    [negRate, province, secPerQ]
+  );
+
+  useEffect(() => {
+    if (!examStarted || submitted || !activeBlueprint) return;
+    const totalCapSecs =
+      secPerQ > 0
+        ? questions.length * secPerQ
+        : (activeBlueprint.durationMinutes || 45) * 60;
+
+    const t = setInterval(() => {
+      secondsLeftRef.current = Math.max(0, secondsLeftRef.current - 1);
+      setSecondsLeft(secondsLeftRef.current);
+
+      if (secondsLeftRef.current <= 0) {
+        clearInterval(t);
+        void submitExamInternal(
+          activeBlueprint,
+          questions,
+          answersRef.current,
+          totalCapSecs
+        );
+        return;
+      }
+
+      if (secPerQ > 0) {
+        qSecondsLeftRef.current = qSecondsLeftRef.current - 1;
+        if (qSecondsLeftRef.current <= 0) {
+          const curQ = questions[currentIdx];
+          if (curQ) {
+            setTimedOutIds((prev) => ({ ...prev, [curQ.id]: true }));
+          }
+          if (currentIdx < questions.length - 1) {
+            qSecondsLeftRef.current = secPerQ;
+            setQSecondsLeft(secPerQ);
+            setCurrentIdx(currentIdx + 1);
+          } else {
+            clearInterval(t);
+            void submitExamInternal(
+              activeBlueprint,
+              questions,
+              answersRef.current,
+              totalCapSecs - secondsLeftRef.current
+            );
+          }
+        } else {
+          setQSecondsLeft(qSecondsLeftRef.current);
+        }
+      }
     }, 1000);
     return () => clearInterval(t);
-  }, [examStarted, submitted, secondsLeft]);
+  }, [
+    examStarted,
+    submitted,
+    activeBlueprint,
+    secPerQ,
+    currentIdx,
+    questions,
+    submitExamInternal,
+  ]);
 
   const startExam = async (slugOverride?: string) => {
     const slug = slugOverride || selectedSlug;
@@ -105,6 +238,8 @@ export function MockExamClient({
     setSubmitted(false);
     setSavedNotice(null);
     setAnswers({});
+    answersRef.current = {};
+    setTimedOutIds({});
     setFlagged({});
     setCurrentIdx(0);
     try {
@@ -120,18 +255,28 @@ export function MockExamClient({
       } catch {
         // ignore
       }
+      const countParam =
+        customCount !== "default" ? `&count=${customCount}` : "";
       const res = await fetch(
-        `/api/exams/assemble?blueprint=${encodeURIComponent(slug)}&province=${province}&difficulty=${selectedDifficulty}&fresh=${freshMode ? "1" : "0"}${excludeParam}`
+        `/api/exams/assemble?blueprint=${encodeURIComponent(slug)}&province=${province}&difficulty=${selectedDifficulty}${countParam}&fresh=${freshMode ? "1" : "0"}${excludeParam}`
       );
       const data = await res.json();
       if (data.ok && data.blueprint) {
+        const loadedQs: AssembledQuestion[] = data.objectiveQuestions || [];
+        const initTotalSecs =
+          secPerQ > 0
+            ? loadedQs.length * secPerQ
+            : (data.blueprint.durationMinutes || 45) * 60;
         setActiveBlueprint(data.blueprint);
-        setQuestions(data.objectiveQuestions || []);
-        setSecondsLeft((data.blueprint.durationMinutes || 45) * 60);
+        setQuestions(loadedQs);
+        secondsLeftRef.current = initTotalSecs;
+        setSecondsLeft(initTotalSecs);
+        qSecondsLeftRef.current = secPerQ;
+        setQSecondsLeft(secPerQ);
         setExamStarted(true);
         if (data.freshGeneratedCount > 0) {
           setSavedNotice(
-            `Gemini AI synthesized ${data.freshGeneratedCount} brand-new unseen questions for this exam.`
+            `Gemini AI synthesized ${data.freshGeneratedCount} brand-new unseen brutal questions for this exam.`
           );
         }
       }
@@ -140,64 +285,37 @@ export function MockExamClient({
     }
   };
 
-  const handleSubmitExam = async () => {
+  const handleSubmitExam = () => {
     if (!activeBlueprint) return;
-    setSubmitted(true);
+    const totalCapSecs =
+      secPerQ > 0
+        ? questions.length * secPerQ
+        : activeBlueprint.durationMinutes * 60;
+    void submitExamInternal(
+      activeBlueprint,
+      questions,
+      answers,
+      totalCapSecs - secondsLeft
+    );
+  };
 
-    try {
-      const existing = JSON.parse(
-        window.localStorage.getItem("gk_seen_q_ids") || "[]"
-      );
-      const merged = Array.from(
-        new Set([
-          ...(Array.isArray(existing) ? existing : []),
-          ...questions.map((q) => q.id),
-        ])
-      ).slice(-800);
-      window.localStorage.setItem("gk_seen_q_ids", JSON.stringify(merged));
-    } catch {
-      // ignore
+  const goToQuestion = (nextIdx: number) => {
+    const targetQ = questions[nextIdx];
+    if (
+      !submitted &&
+      secPerQ > 0 &&
+      strictLock &&
+      targetQ &&
+      (nextIdx < currentIdx || timedOutIds[targetQ.id])
+    ) {
+      return;
     }
-
-    let correct = 0;
-    let wrong = 0;
-    for (const q of questions) {
-      const picked = answers[q.id];
-      if (picked === undefined) continue;
-      if (picked === q.correctIndex) correct += 1;
-      else wrong += 1;
+    if (!submitted && secPerQ > 0 && questions[currentIdx]) {
+      setTimedOutIds((prev) => ({ ...prev, [questions[currentIdx].id]: true }));
     }
-
-    const negFactor = applyNegMarking
-      ? activeBlueprint.negativeMarkingPct / 100
-      : 0;
-    const netScore = Math.max(0, correct - wrong * negFactor);
-
-    try {
-      const res = await fetch("/api/attempts", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          sessionKey: activeBlueprint.slug,
-          province,
-          level: activeBlueprint.level,
-          mode: activeBlueprint.mode,
-          paper: "paper1",
-          totalQuestions: questions.length,
-          correctCount: correct,
-          score: Math.round(netScore),
-          maxScore: questions.length,
-          durationSeconds:
-            activeBlueprint.durationMinutes * 60 - secondsLeft,
-          details: { wrong, applyNegMarking },
-        }),
-      });
-      if (res.ok) {
-        setSavedNotice("Attempt recorded to PostgreSQL database.");
-      }
-    } catch {
-      // ignore offline save error
-    }
+    qSecondsLeftRef.current = secPerQ;
+    setQSecondsLeft(secPerQ);
+    setCurrentIdx(nextIdx);
   };
 
   const formatTimer = (secs: number) => {
@@ -310,13 +428,13 @@ export function MockExamClient({
                 Every tier serves the hardest high-yield Lok Sewa questions within that tier (traps in Easy, numerical traps in Medium, rank-deciders in Hard).
               </p>
             </div>
-            <div className="inline-flex flex-wrap rounded border border-[#cfc7b8] bg-[#f3efe6] p-0.5 text-xs font-semibold">
+              <div className="inline-flex flex-wrap rounded border border-[#cfc7b8] bg-[#f3efe6] p-0.5 text-xs font-semibold">
               {(
                 [
                   { id: "all", label: "All Mix" },
                   { id: "easy", label: "Easy (Hardest Traps)" },
                   { id: "medium", label: "Medium (Hardest Tier)" },
-                  { id: "hard", label: "Hard (Rank-Decider)" },
+                  { id: "hard", label: "Hard (Brutal No-41)" },
                 ] as const
               ).map((tier) => (
                 <button
@@ -338,6 +456,88 @@ export function MockExamClient({
             </div>
           </div>
 
+          {/* Question Count + Sub-1-Min Per-Question Timer Config */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pb-3 border-b border-[#e0d9ca]">
+            <div>
+              <label className="block font-mono text-[11px] uppercase text-[#4a5560] mb-1.5">
+                Questions To Ask (Choose Exact Count: 5–130)
+              </label>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(["default", 20, 25, 50, 60, 100, 130] as const).map((cnt) => (
+                  <button
+                    key={String(cnt)}
+                    type="button"
+                    onClick={() => setCustomCount(cnt)}
+                    className={`rounded border px-2.5 py-1.5 text-xs font-mono font-semibold ${
+                      customCount === cnt
+                        ? "border-[#135e66] bg-[#135e66] text-white"
+                        : "border-[#cfc7b8] bg-[#f3efe6] text-[#1c2329] hover:bg-[#eae4d7]"
+                    }`}
+                  >
+                    {cnt === "default" ? "Blueprint" : `${cnt} Qs`}
+                  </button>
+                ))}
+                <input
+                  type="number"
+                  min={5}
+                  max={130}
+                  value={customCount === "default" ? "" : customCount}
+                  placeholder="Custom"
+                  onChange={(e) => {
+                    const n = Number(e.target.value);
+                    if (!e.target.value) setCustomCount("default");
+                    else if (Number.isFinite(n)) {
+                      setCustomCount(Math.min(130, Math.max(5, Math.round(n))));
+                    }
+                  }}
+                  className="w-20 rounded border border-[#cfc7b8] bg-[#f3efe6] px-2 py-1.5 text-xs font-mono tabular-nums"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block font-mono text-[11px] uppercase text-[#4a5560] mb-1.5">
+                Strict Per-Question Timer (≤ 1 Min Limit · Auto-Advance)
+              </label>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {[
+                  { sec: 20, label: "20s Blitz" },
+                  { sec: 30, label: "30s Ultra" },
+                  { sec: 45, label: "45s Hard" },
+                  { sec: 60, label: "60s Max" },
+                  { sec: 0, label: "Whole Exam" },
+                ].map((opt) => (
+                  <button
+                    key={opt.sec}
+                    type="button"
+                    onClick={() => setSecPerQ(opt.sec)}
+                    className={`rounded border px-2.5 py-1.5 text-xs font-mono font-semibold ${
+                      secPerQ === opt.sec
+                        ? "border-[#b44323] bg-[#b44323] text-white"
+                        : "border-[#cfc7b8] bg-[#f3efe6] text-[#1c2329] hover:bg-[#eae4d7]"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+                <input
+                  type="number"
+                  min={15}
+                  max={60}
+                  value={secPerQ > 0 ? secPerQ : ""}
+                  placeholder="sec"
+                  onChange={(e) => {
+                    const n = Number(e.target.value);
+                    if (Number.isFinite(n) && n >= 15 && n <= 60) {
+                      setSecPerQ(Math.round(n));
+                    }
+                  }}
+                  className="w-16 rounded border border-[#cfc7b8] bg-[#f3efe6] px-2 py-1.5 text-xs font-mono tabular-nums"
+                />
+              </div>
+            </div>
+          </div>
+
           <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex flex-col gap-2">
             <label className="inline-flex items-center gap-2 text-sm cursor-pointer">
@@ -352,18 +552,43 @@ export function MockExamClient({
                 non-repeating high-yield questions when launching this exam
               </span>
             </label>
-            <label className="inline-flex items-center gap-2 text-sm cursor-pointer">
-              <input
-                type="checkbox"
-                checked={applyNegMarking}
-                onChange={(e) => setApplyNegMarking(e.target.checked)}
-                className="h-4 w-4 accent-[#135e66]"
-              />
-              <span>
-                Enable 20% Negative Marking (Lok Sewa Official Rule: −0.20 mark per
-                wrong answer)
+            <div className="flex flex-wrap items-center gap-3 text-sm">
+              <span className="font-mono text-xs uppercase text-[#4a5560]">
+                Neg. Penalty:
               </span>
-            </label>
+              {(
+                [
+                  { r: 20, label: "−0.20 (Lok Sewa 20%)" },
+                  { r: 25, label: "−0.25 (Strict 25%)" },
+                  { r: 33, label: "−0.33 (Brutal)" },
+                  { r: 0, label: "0% Off" },
+                ] as const
+              ).map((p) => (
+                <button
+                  key={p.r}
+                  type="button"
+                  onClick={() => setNegRate(p.r)}
+                  className={`rounded border px-2 py-1 text-xs font-mono ${
+                    negRate === p.r
+                      ? "border-[#1c2329] bg-[#1c2329] text-white"
+                      : "border-[#cfc7b8] bg-[#f3efe6] text-[#4a5560]"
+                  }`}
+                >
+                  {p.label}
+                </button>
+              ))}
+              {secPerQ > 0 && (
+                <label className="inline-flex items-center gap-1.5 text-xs font-medium text-[#b44323] cursor-pointer ml-1">
+                  <input
+                    type="checkbox"
+                    checked={strictLock}
+                    onChange={(e) => setStrictLock(e.target.checked)}
+                    className="h-3.5 w-3.5 accent-[#b44323]"
+                  />
+                  <span>Lock expired / past Qs (no backtracking)</span>
+                </label>
+              )}
+            </div>
           </div>
           <button
             type="button"
@@ -386,12 +611,7 @@ export function MockExamClient({
     (q) => answers[q.id] === q.correctIndex
   ).length;
   const wrongCount = answeredCount - correctCount;
-  const netScore = Math.max(
-    0,
-    correctCount -
-      wrongCount *
-        (applyNegMarking ? activeBlueprint.negativeMarkingPct / 100 : 0)
-  );
+  const netScore = Math.max(0, correctCount - wrongCount * (negRate / 100));
 
   return (
     <div className="mx-auto max-w-[1280px] px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
@@ -407,10 +627,22 @@ export function MockExamClient({
           </h1>
         </div>
 
-        <div className="flex items-center gap-4">
+        <div className="flex flex-wrap items-center gap-3">
+          {secPerQ > 0 && !submitted && (
+            <div
+              className={`flex items-center gap-1.5 rounded border px-3 py-1.5 font-mono text-sm font-bold tabular-nums ${
+                qSecondsLeft <= 10
+                  ? "border-[#b44323] bg-[#fae8e3] text-[#b44323]"
+                  : "border-[#135e66] bg-[#e0eeef] text-[#135e66]"
+              }`}
+            >
+              <Clock size={15} />
+              <span>Q: 00:{String(qSecondsLeft).padStart(2, "0")}</span>
+            </div>
+          )}
           <div className="flex items-center gap-2 rounded border border-[#cfc7b8] bg-[#eae4d7] px-3 py-1.5 font-mono text-sm font-semibold tabular-nums">
             <Clock size={15} className="text-[#b44323]" />
-            <span>{formatTimer(secondsLeft)}</span>
+            <span>TOTAL: {formatTimer(secondsLeft)}</span>
           </div>
           {!submitted ? (
             <button
@@ -548,11 +780,11 @@ export function MockExamClient({
                     <button
                       key={idx}
                       type="button"
-                      disabled={submitted}
+                      disabled={submitted || Boolean(timedOutIds[activeQ.id])}
                       onClick={() =>
                         setAnswers((prev) => ({ ...prev, [activeQ.id]: idx }))
                       }
-                      className={`w-full text-left rounded border px-4 py-3 text-sm flex items-center gap-3 ${cls}`}
+                      className={`w-full text-left rounded border px-4 py-3 text-sm flex items-center gap-3 disabled:opacity-65 ${cls}`}
                     >
                       <span className="font-mono text-xs font-semibold">
                         {["A", "B", "C", "D"][idx]})
@@ -585,17 +817,20 @@ export function MockExamClient({
             <div className="mt-6 pt-4 border-t border-[#e0d9ca] flex items-center justify-between">
               <button
                 type="button"
-                disabled={currentIdx === 0}
-                onClick={() => setCurrentIdx((i) => Math.max(0, i - 1))}
-                className="rounded border border-[#cfc7b8] bg-[#f3efe6] px-4 py-2 text-xs font-semibold disabled:opacity-40"
+                disabled={
+                  currentIdx === 0 || (!submitted && secPerQ > 0 && strictLock)
+                }
+                onClick={() => goToQuestion(Math.max(0, currentIdx - 1))}
+                className="inline-flex items-center gap-1 rounded border border-[#cfc7b8] bg-[#f3efe6] px-4 py-2 text-xs font-semibold disabled:opacity-40"
               >
+                {!submitted && secPerQ > 0 && strictLock && <Lock size={12} />}
                 ← Prev
               </button>
               <button
                 type="button"
                 disabled={currentIdx >= questions.length - 1}
                 onClick={() =>
-                  setCurrentIdx((i) => Math.min(questions.length - 1, i + 1))
+                  goToQuestion(Math.min(questions.length - 1, currentIdx + 1))
                 }
                 className="rounded bg-[#135e66] px-4 py-2 text-xs font-semibold text-white disabled:opacity-40"
               >
@@ -633,8 +868,14 @@ export function MockExamClient({
                 <button
                   key={q.id}
                   type="button"
-                  onClick={() => setCurrentIdx(idx)}
-                  className={`h-8 rounded border font-mono text-xs font-semibold tabular-nums ${btnCls} ${
+                  disabled={
+                    !submitted &&
+                    secPerQ > 0 &&
+                    strictLock &&
+                    (idx < currentIdx || Boolean(timedOutIds[q.id]))
+                  }
+                  onClick={() => goToQuestion(idx)}
+                  className={`h-8 rounded border font-mono text-xs font-semibold tabular-nums disabled:opacity-50 ${btnCls} ${
                     isCurrent ? "ring-2 ring-[#1c2329]" : ""
                   }`}
                 >

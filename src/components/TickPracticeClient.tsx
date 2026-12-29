@@ -1,10 +1,11 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Bot,
   Check,
   CheckCircle2,
+  Clock,
   RotateCcw,
   Sparkles,
   XCircle,
@@ -121,6 +122,10 @@ export function TickPracticeClient({
   const [aiSolutions, setAiSolutions] = useState<
     Record<number, AutoSolveResult>
   >({});
+  const [tickSecPerQ, setTickSecPerQ] = useState<number>(0);
+  const [tickQSecLeft, setTickQSecLeft] = useState<number>(0);
+  const [timedOutTick, setTimedOutTick] = useState<Record<number, boolean>>({});
+  const tickSecRef = useRef(0);
 
   const filtered = useMemo(() => {
     const seenSet = new Set(seenIds);
@@ -154,6 +159,30 @@ export function TickPracticeClient({
 
   const safeIdx = currentIdx < filtered.length ? currentIdx : 0;
   const active = filtered[safeIdx];
+
+  useEffect(() => {
+    if (tickSecPerQ <= 0 || !active) return;
+    const isAlreadyDone =
+      answers[active.id] !== undefined || Boolean(timedOutTick[active.id]);
+    if (isAlreadyDone) return;
+
+    const timer = setInterval(() => {
+      tickSecRef.current = tickSecRef.current - 1;
+      if (tickSecRef.current <= 0) {
+        setTimedOutTick((prev) => ({ ...prev, [active.id]: true }));
+        if (safeIdx < filtered.length - 1) {
+          tickSecRef.current = tickSecPerQ;
+          setTickQSecLeft(tickSecPerQ);
+          setCurrentIdx(safeIdx + 1);
+        } else {
+          setTickQSecLeft(0);
+        }
+      } else {
+        setTickQSecLeft(tickSecRef.current);
+      }
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [tickSecPerQ, active, answers, timedOutTick, safeIdx, filtered.length]);
 
   const handleGenerateMore = useCallback(
     async (count = 8, silentIfBusy = false) => {
@@ -424,7 +453,7 @@ export function TickPracticeClient({
         </div>
       </div>
 
-      <div className="mt-3 flex items-center justify-between text-xs text-[#4a5560]">
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-[#4a5560]">
         <label className="inline-flex items-center gap-2 cursor-pointer">
           <input
             type="checkbox"
@@ -437,6 +466,34 @@ export function TickPracticeClient({
             ready)
           </span>
         </label>
+
+        <div className="flex flex-wrap items-center gap-1.5 font-mono">
+          <span>Speed Timer:</span>
+          {[
+            { sec: 0, label: "Off" },
+            { sec: 20, label: "20s" },
+            { sec: 30, label: "30s" },
+            { sec: 45, label: "45s" },
+            { sec: 60, label: "60s" },
+          ].map((opt) => (
+            <button
+              key={opt.sec}
+              type="button"
+              onClick={() => {
+                setTickSecPerQ(opt.sec);
+                tickSecRef.current = opt.sec;
+                setTickQSecLeft(opt.sec);
+              }}
+              className={`rounded border px-2 py-0.5 text-[11px] font-semibold ${
+                tickSecPerQ === opt.sec
+                  ? "border-[#b44323] bg-[#b44323] text-white"
+                  : "border-[#cfc7b8] bg-[#faf8f3] text-[#1c2329]"
+              }`}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
       </div>
 
       {/* Question Card */}
@@ -448,6 +505,18 @@ export function TickPracticeClient({
               {active.subjectSlug.toUpperCase()}
             </span>
             <div className="flex flex-wrap items-center gap-2">
+              {tickSecPerQ > 0 && (
+                <span
+                  className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 font-bold tabular-nums ${
+                    tickQSecLeft <= 10
+                      ? "border-[#b44323] bg-[#fae8e3] text-[#b44323]"
+                      : "border-[#135e66] bg-[#e0eeef] text-[#135e66]"
+                  }`}
+                >
+                  <Clock size={12} />
+                  00:{String(tickQSecLeft).padStart(2, "0")}
+                </span>
+              )}
               <span
                 className={`rounded border px-2 py-0.5 font-semibold ${getDifficultyBadgeStyle(active.difficulty)}`}
               >
@@ -495,7 +564,7 @@ export function TickPracticeClient({
                     key={idx}
                     type="button"
                     onClick={() => {
-                      if (!isAnswered) {
+                      if (!isAnswered && !timedOutTick[active.id]) {
                         recordAnswer(active.id, idx);
                       }
                     }}
@@ -568,8 +637,12 @@ export function TickPracticeClient({
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                disabled={safeIdx === 0}
-                onClick={() => setCurrentIdx(Math.max(0, safeIdx - 1))}
+                disabled={safeIdx === 0 || tickSecPerQ > 0}
+                onClick={() => {
+                  tickSecRef.current = tickSecPerQ;
+                  setTickQSecLeft(tickSecPerQ);
+                  setCurrentIdx(Math.max(0, safeIdx - 1));
+                }}
                 className="rounded border border-[#cfc7b8] bg-[#f3efe6] px-4 py-2 text-xs font-semibold disabled:opacity-40 hover:bg-[#eae4d7]"
               >
                 ← Previous
@@ -588,7 +661,11 @@ export function TickPracticeClient({
             {safeIdx < filtered.length - 1 ? (
               <button
                 type="button"
-                onClick={() => setCurrentIdx(safeIdx + 1)}
+                onClick={() => {
+                  tickSecRef.current = tickSecPerQ;
+                  setTickQSecLeft(tickSecPerQ);
+                  setCurrentIdx(safeIdx + 1);
+                }}
                 className="rounded bg-[#135e66] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0e4950]"
               >
                 Next Question →

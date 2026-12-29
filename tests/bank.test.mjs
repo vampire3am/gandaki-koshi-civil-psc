@@ -56,20 +56,22 @@ test("All 25 required subjects and chapters are authored", () => {
   }
 });
 
-test("Objective/Tick question bank exceeds 180 unique questions with hardest Easy/Medium/Hard tiers", () => {
+test("Objective/Tick question bank exceeds 240 unique questions with ultra-brutal Hard bank", () => {
   const tierText = readSrc("src/data/questions-hardest-tiers.ts");
+  const brutalText = readSrc("src/data/questions-brutal-hard.ts");
   const qText =
     readSrc("src/data/questions-tech-1.ts") +
     readSrc("src/data/questions-tech-2.ts") +
     readSrc("src/data/questions-gk-pm.ts") +
     readSrc("src/data/questions-extra.ts") +
-    tierText;
+    tierText +
+    brutalText;
 
   const matches = qText.match(/questionEn:\s*"/g) ?? [];
   const neMatches = qText.match(/questionNe:\s*"/g) ?? [];
   assert.ok(
-    matches.length >= 180,
-    `Expected >= 180 objective questions, found ${matches.length}`
+    matches.length >= 240,
+    `Expected >= 240 objective questions, found ${matches.length}`
   );
   assert.equal(
     matches.length,
@@ -79,10 +81,11 @@ test("Objective/Tick question bank exceeds 180 unique questions with hardest Eas
 
   const easyTier = tierText.match(/difficulty:\s*"easy"/g) ?? [];
   const medTier = tierText.match(/difficulty:\s*"medium"/g) ?? [];
-  const hardTier = tierText.match(/difficulty:\s*"hard"/g) ?? [];
+  const hardTier =
+    (tierText + brutalText).match(/difficulty:\s*"hard"/g) ?? [];
   assert.ok(easyTier.length >= 10, `Expected >=10 hardest easy Qs, got ${easyTier.length}`);
   assert.ok(medTier.length >= 10, `Expected >=10 hardest medium Qs, got ${medTier.length}`);
-  assert.ok(hardTier.length >= 10, `Expected >=10 hardest hard Qs, got ${hardTier.length}`);
+  assert.ok(hardTier.length >= 70, `Expected >=70 brutal hard Qs, got ${hardTier.length}`);
   assert.ok(
     fs.existsSync(path.join(ROOT, "src/lib/difficulty.ts")),
     "src/lib/difficulty.ts must exist"
