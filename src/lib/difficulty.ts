@@ -14,11 +14,11 @@ export function getDifficultyLabel(
   const tier = normalizeDifficulty(raw);
   if (lang === "ne") {
     if (tier === "easy") return "सजिलो (High-Yield Hard)";
-    if (tier === "hard") return "कठिन (Rank-Decider Hardest)";
+    if (tier === "hard") return "कठिन (शुद्ध सैद्धान्तिक)";
     return "मध्यम (Hardest Applied)";
   }
   if (tier === "easy") return "Easy (Hardest Traps)";
-  if (tier === "hard") return "Hard (Rank-Decider)";
+  if (tier === "hard") return "Hard (Pure Theory Brutal)";
   return "Medium (Hardest Tier)";
 }
 

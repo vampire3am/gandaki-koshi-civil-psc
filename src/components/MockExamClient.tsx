@@ -434,7 +434,7 @@ export function MockExamClient({
                   { id: "all", label: "All Mix" },
                   { id: "easy", label: "Easy (Hardest Traps)" },
                   { id: "medium", label: "Medium (Hardest Tier)" },
-                  { id: "hard", label: "Hard (Brutal No-41)" },
+                  { id: "hard", label: "Hard (Pure Theory Brutal)" },
                 ] as const
               ).map((tier) => (
                 <button

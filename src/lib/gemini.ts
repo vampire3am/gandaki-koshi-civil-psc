@@ -172,7 +172,7 @@ function getTierCalibrationPrompt(tier: DifficultyTier): string {
     return "DIFFICULTY = EASY (HARDEST FOUNDATIONAL TRAPS): NEVER write simple textbook recall. Write deceptive past-year PPSC trap questions that fail 75% of candidates through exact IS/NBC exceptions, unit switches (mm vs cm vs m, kN/m² vs MPa), sign inversions, and tricky statutory timelines (PPA 2063 / LGOA 2074 / Gandaki & Koshi geography).";
   }
   if (tier === "hard") {
-    return "DIFFICULTY = HARD (BRUTAL ZERO-MERCY RANK-BREAKER): Write EXCEEDINGLY HARD, deceptive UPSC-IES / GATE / Nepal PPSC rank-breaker questions designed so even a candidate studying 24 hours a day CANNOT casually score 40/50 under a 45-second timer! Combine 2-to-3 step engineering calculations with near-identical distractors born from classic mistake formulas (e.g. IS 456 1.6 vs 1.7 torsion factor, single vs double drainage 4x trap, Fe 500 0.133 vs Fe 415 0.138, Bowditch correction sign flip, prismoidal vs trapezoidal +ve error, NBC 105:2020 R_mu x Omega_u vs old code, PPA below-15% extra performance security on contract vs estimate price, Schedule 7 vs Schedule 9 Constitution traps). Avoid one-line definitions completely.";
+    return "DIFFICULTY = HARD (PURE THEORETICAL SOUL-CRUSHER — ZERO NUMERICAL ARITHMETIC): STRICTLY NO calculation or numerical plug-and-chug problems! Write 100% PURELY THEORETICAL, devastatingly deep conceptual, failure-mechanism, constitutive-paradox, code-exception-inversion, and Nepal statutory cross-trap questions so even a top student studying 24 hours a day gets humbled (e.g., why over-reinforced beams shatter without steel yielding, why quick condition depends on zero cohesion vs sand void ratio, why negative skin friction reverses at the neutral plane, why Type II flocculent settling breaks Hazen's depth-independence, why false set differs chemically from flash set, why Le-Chatelier misses dead-burnt MgO while Autoclave catches it, why Clothoid transition & reverse curve rules exist, why First vs Third angle flips, why Schedule 7 vs Schedule 9 paramountcy voids provincial law, why PPA Sec 8(2) anti-splitting + LOI vs LoA cooling-off + Sec 20 reverse onus apply). Every single distractor must sound dangerously plausible to someone who only memorized surface formulas.";
   }
   return "DIFFICULTY = MEDIUM (HARDEST APPLIED PSC): Write punishing Medium-tier applied past-year PPSC questions — multi-condition code comparisons, 2-step field calculations (two-peg test, Khosla/Lacey scaling, PERT variance vs SD, sedimentation surface overflow rate vs depth, centerline T-junction deduction, IGFM 2074 70:15:15 vs 50:25:25).";
 }
@@ -243,6 +243,12 @@ Requirements:
 3. Explanations must be concise and to the point (the exact formula, clause, number, or rule that answers the question immediately).
 4. Each question has exactly 4 options and one verified correctIndex (0..3).
 5. Include a real "codeRef" (e.g., "IS 456:2000 Cl. 38.1", "NBC 205:2024", "NRS 2070", "PPA 2063 Sec 14", "LGOA 2074 Sec 71").
+
+6. ${
+    tier === "hard"
+      ? "MANDATORY PURE THEORY CONSTRAINT: Do NOT ask students to calculate or solve for numbers/numerical quantities. Every question MUST be purely theoretical/conceptual/clause-analytical with zero arithmetic calculation steps."
+      : "Ensure calculations and code clauses are 100% accurate to Nepal/IS/NBC/NRS standards."
+  }
 
 Return ONLY valid JSON matching:
 {
@@ -320,6 +326,12 @@ Requirements:
 2. Provide structured, to-the-point, high-scoring model answers (modelAnswerEn, modelAnswerNe) with numbered steps, formulas, or Nepal Act/Code references so the platform answers itself completely.
 3. Provide 3 to 6 grading keyPoints used by PSC examiners.
 4. Provide diagramHint when a sketch earns marks, else null.
+
+5. ${
+    tier === "hard"
+      ? "MANDATORY PURE THEORY CONSTRAINT: Focus strictly on deep theoretical mechanisms, failure modes, comparative code principles, or statutory jurisprudence — NO arithmetic calculation exercises."
+      : "Keep questions strictly authentic to Nepal PPSC Paper II standards."
+  }
 
 Return ONLY valid JSON:
 {

@@ -421,7 +421,7 @@ export function TickPracticeClient({
             <option value="all">All Tiers (Easy / Med / Hard)</option>
             <option value="easy">Easy · Hardest Past-Year Traps</option>
             <option value="medium">Medium · Hardest Applied PSC</option>
-            <option value="hard">Hard · Rank-Decider Hardest</option>
+            <option value="hard">Hard · Pure Theoretical Brutal</option>
           </select>
         </div>
 

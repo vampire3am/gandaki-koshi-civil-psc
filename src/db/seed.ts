@@ -286,7 +286,13 @@ export async function runSeed(force = false) {
       });
   }
 
-  // Normalize legacy difficulty values in DB if present
+  // Normalize legacy difficulty values and demote legacy numerical Hard rows if v3 Theoretical marker is absent
+  if (tierMarkerRow.length === 0 && existingObjCount > 0) {
+    await db
+      .update(objectiveQuestions)
+      .set({ difficulty: "medium" })
+      .where(eq(objectiveQuestions.difficulty, "hard"));
+  }
   await db
     .update(objectiveQuestions)
     .set({ difficulty: "easy" })
@@ -337,6 +343,18 @@ export async function runSeed(force = false) {
 
   for (let i = 0; i < missingObj.length; i += 25) {
     await db.insert(objectiveQuestions).values(missingObj.slice(i, i + 25));
+  }
+
+  if (tierMarkerRow.length === 0) {
+    const theoreticalHardHashes = allObj
+      .filter((q) => normalizeDifficulty(q.difficulty) === "hard")
+      .map((q) => computeQuestionHash(q.questionEn));
+    if (theoreticalHardHashes.length > 0) {
+      await db
+        .update(objectiveQuestions)
+        .set({ difficulty: "hard" })
+        .where(inArray(objectiveQuestions.questionHash, theoreticalHardHashes));
+    }
   }
 
   const existingSubjRows = await db

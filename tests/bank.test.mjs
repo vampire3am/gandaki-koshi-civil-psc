@@ -85,7 +85,11 @@ test("Objective/Tick question bank exceeds 240 unique questions with ultra-bruta
     (tierText + brutalText).match(/difficulty:\s*"hard"/g) ?? [];
   assert.ok(easyTier.length >= 10, `Expected >=10 hardest easy Qs, got ${easyTier.length}`);
   assert.ok(medTier.length >= 10, `Expected >=10 hardest medium Qs, got ${medTier.length}`);
-  assert.ok(hardTier.length >= 70, `Expected >=70 brutal hard Qs, got ${hardTier.length}`);
+  assert.ok(hardTier.length >= 60, `Expected >=60 pure theoretical brutal hard Qs, got ${hardTier.length}`);
+  assert.ok(
+    !brutalText.includes("Calculate ") && !brutalText.includes("tan 6°"),
+    "questions-brutal-hard.ts must remain purely theoretical with zero numerical arithmetic"
+  );
   assert.ok(
     fs.existsSync(path.join(ROOT, "src/lib/difficulty.ts")),
     "src/lib/difficulty.ts must exist"
