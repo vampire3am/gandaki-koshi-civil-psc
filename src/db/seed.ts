@@ -22,6 +22,7 @@ import { QUESTIONS_BRUTAL_HARD } from "@/data/questions-brutal-hard";
 import { SUBJECTIVE_QUESTIONS_SEED } from "@/data/questions-subjective";
 import { normalizeDifficulty } from "@/lib/difficulty";
 import { computeQuestionHash } from "@/lib/gemini";
+import { shuffleQuestionBatch } from "@/lib/shuffle-options";
 
 let _seedPromise: Promise<void> | null = null;
 
@@ -185,7 +186,7 @@ export async function runSeed(force = false) {
   const tierMarkerHash = computeQuestionHash(
     QUESTIONS_BRUTAL_HARD[QUESTIONS_BRUTAL_HARD.length - 1].questionEn
   );
-  const [tierMarkerRow, legacyDiffRow] = await Promise.all([
+  const [tierMarkerRow, legacyDiffRow, hardSlotCounts] = await Promise.all([
     db
       .select({ id: objectiveQuestions.id })
       .from(objectiveQuestions)
@@ -202,14 +203,31 @@ export async function runSeed(force = false) {
         ])
       )
       .limit(1),
+    db
+      .select({
+        correctIndex: objectiveQuestions.correctIndex,
+        difficulty: objectiveQuestions.difficulty,
+      })
+      .from(objectiveQuestions),
   ]);
+
+  const totalObjInDb = hardSlotCounts.length;
+  const hardRowsInDb = hardSlotCounts.filter(
+    (r) => normalizeDifficulty(r.difficulty) === "hard"
+  );
+  const hardASlotCount = hardRowsInDb.filter((r) => r.correctIndex === 0).length;
+  const dSlotCount = hardSlotCounts.filter((r) => r.correctIndex === 3).length;
+  const answersNeedReshuffle =
+    (hardRowsInDb.length >= 10 && hardASlotCount > hardRowsInDb.length * 0.45) ||
+    (totalObjInDb >= 50 && dSlotCount < totalObjInDb * 0.14);
 
   if (
     !force &&
     subjectCount >= SUBJECTS_SEED.length &&
     existingObjCount >= 240 &&
     tierMarkerRow.length > 0 &&
-    legacyDiffRow.length === 0
+    legacyDiffRow.length === 0 &&
+    !answersNeedReshuffle
   ) {
     return;
   }
@@ -320,7 +338,7 @@ export async function runSeed(force = false) {
     )
   );
 
-  const allObj = [
+  const rawAllObj = [
     ...QUESTIONS_TECH_1,
     ...QUESTIONS_TECH_2,
     ...QUESTIONS_GK_PM,
@@ -328,6 +346,7 @@ export async function runSeed(force = false) {
     ...QUESTIONS_HARDEST_TIERS,
     ...QUESTIONS_BRUTAL_HARD,
   ];
+  const allObj = shuffleQuestionBatch(rawAllObj, false);
 
   const missingObj = allObj
     .map((q) => ({
@@ -354,6 +373,42 @@ export async function runSeed(force = false) {
         .update(objectiveQuestions)
         .set({ difficulty: "hard" })
         .where(inArray(objectiveQuestions.questionHash, theoreticalHardHashes));
+    }
+  }
+
+  // Randomize & rebalance A/B/C/D options across ALL existing rows if skewed toward A or missing D
+  if (answersNeedReshuffle) {
+    const allDbObjs = await db
+      .select({
+        id: objectiveQuestions.id,
+        questionEn: objectiveQuestions.questionEn,
+        optionsEn: objectiveQuestions.optionsEn,
+        optionsNe: objectiveQuestions.optionsNe,
+        correctIndex: objectiveQuestions.correctIndex,
+      })
+      .from(objectiveQuestions);
+
+    const balancedDbObjs = shuffleQuestionBatch(allDbObjs, false);
+    const pendingUpdates = balancedDbObjs.filter((updated, i) => {
+      const orig = allDbObjs[i];
+      return (
+        updated.correctIndex !== orig.correctIndex ||
+        updated.optionsEn[0] !== orig.optionsEn[0]
+      );
+    });
+    for (let i = 0; i < pendingUpdates.length; i += 25) {
+      await Promise.all(
+        pendingUpdates.slice(i, i + 25).map((updated) =>
+          db
+            .update(objectiveQuestions)
+            .set({
+              optionsEn: updated.optionsEn,
+              optionsNe: updated.optionsNe,
+              correctIndex: updated.correctIndex,
+            })
+            .where(eq(objectiveQuestions.id, updated.id))
+        )
+      );
     }
   }
 

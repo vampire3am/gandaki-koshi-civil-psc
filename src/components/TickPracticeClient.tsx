@@ -1,6 +1,13 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import {
   Bot,
   Check,
@@ -52,31 +59,62 @@ interface AutoSolveResult {
 }
 
 const SEEN_STORAGE_KEY = "gk_seen_q_ids";
+const EMPTY_SEEN_IDS: number[] = [];
+const seenListeners = new Set<() => void>();
+let cachedSeenIds: number[] = EMPTY_SEEN_IDS;
+let seenInitialized = false;
 
 function readSeenIds(): number[] {
-  if (typeof window === "undefined") return [];
+  if (typeof window === "undefined") return EMPTY_SEEN_IDS;
+  if (seenInitialized) return cachedSeenIds;
+  seenInitialized = true;
   try {
     const raw = window.localStorage.getItem(SEEN_STORAGE_KEY);
-    if (!raw) return [];
+    if (!raw) return EMPTY_SEEN_IDS;
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.filter((n) => typeof n === "number") : [];
+    cachedSeenIds = Array.isArray(parsed)
+      ? parsed.filter((n) => typeof n === "number")
+      : EMPTY_SEEN_IDS;
+    return cachedSeenIds;
   } catch {
-    return [];
+    return EMPTY_SEEN_IDS;
   }
+}
+
+function subscribeSeenIds(cb: () => void) {
+  seenListeners.add(cb);
+  return () => {
+    seenListeners.delete(cb);
+  };
+}
+
+function getServerSeenIds(): number[] {
+  return EMPTY_SEEN_IDS;
 }
 
 function addSeenId(id: number) {
   if (typeof window === "undefined") return;
   try {
-    const existing = new Set(readSeenIds());
-    existing.add(id);
-    window.localStorage.setItem(
-      SEEN_STORAGE_KEY,
-      JSON.stringify(Array.from(existing).slice(-800))
-    );
+    const cur = readSeenIds();
+    if (!cur.includes(id)) {
+      cachedSeenIds = [...cur, id].slice(-800);
+      window.localStorage.setItem(
+        SEEN_STORAGE_KEY,
+        JSON.stringify(cachedSeenIds)
+      );
+      seenListeners.forEach((cb) => cb());
+    }
   } catch {
     // ignore
   }
+}
+
+function clearSeenIdsStorage() {
+  if (typeof window === "undefined") return;
+  cachedSeenIds = EMPTY_SEEN_IDS;
+  seenInitialized = true;
+  window.localStorage.removeItem(SEEN_STORAGE_KEY);
+  seenListeners.forEach((cb) => cb());
 }
 
 export function TickPracticeClient({
@@ -113,7 +151,11 @@ export function TickPracticeClient({
     "high_yield_mix" | "past_year_pattern" | "upcoming_trend"
   >("high_yield_mix");
   const [hideSeen, setHideSeen] = useState(true);
-  const [seenIds, setSeenIds] = useState<number[]>(() => readSeenIds());
+  const seenIds = useSyncExternalStore(
+    subscribeSeenIds,
+    readSeenIds,
+    getServerSeenIds
+  );
   const [answers, setAnswers] = useState<Record<number, number>>({});
   const [currentIdx, setCurrentIdx] = useState(0);
   const [generating, setGenerating] = useState(false);
@@ -249,7 +291,6 @@ export function TickPracticeClient({
   const recordAnswer = useCallback((qId: number, idx: number) => {
     setAnswers((prev) => ({ ...prev, [qId]: idx }));
     addSeenId(qId);
-    setSeenIds((prev) => (prev.includes(qId) ? prev : [...prev, qId]));
   }, []);
 
   const handleAutoSolve = async () => {
@@ -439,10 +480,7 @@ export function TickPracticeClient({
             onClick={() => {
               setAnswers({});
               setCurrentIdx(0);
-              if (typeof window !== "undefined") {
-                window.localStorage.removeItem(SEEN_STORAGE_KEY);
-              }
-              setSeenIds([]);
+              clearSeenIdsStorage();
             }}
             title="Clear seen history & reset session"
             className="inline-flex items-center gap-1.5 rounded border border-[#cfc7b8] bg-[#f3efe6] px-3 py-2 text-xs font-semibold hover:bg-[#eae4d7]"

@@ -91,6 +91,14 @@ test("Objective/Tick question bank exceeds 240 unique questions with ultra-bruta
     "questions-brutal-hard.ts must remain purely theoretical with zero numerical arithmetic"
   );
   assert.ok(
+    fs.existsSync(path.join(ROOT, "src/lib/shuffle-options.ts")),
+    "src/lib/shuffle-options.ts option balancer must exist"
+  );
+  assert.ok(
+    brutalText.includes("shuffleQuestionBatch"),
+    "questions-brutal-hard.ts must randomize A/B/C/D options via shuffleQuestionBatch"
+  );
+  assert.ok(
     fs.existsSync(path.join(ROOT, "src/lib/difficulty.ts")),
     "src/lib/difficulty.ts must exist"
   );

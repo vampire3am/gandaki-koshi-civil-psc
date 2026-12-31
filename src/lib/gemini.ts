@@ -3,6 +3,7 @@ import dns from "node:dns";
 import { GoogleGenAI } from "@google/genai";
 import { z } from "zod";
 import { normalizeDifficulty, type DifficultyTier } from "./difficulty";
+import { shuffleQuestionBatch } from "./shuffle-options";
 
 try {
   dns.setDefaultResultOrder("ipv4first");
@@ -241,7 +242,7 @@ Requirements:
 1. Every single question must be sharp, unambiguous, high-yield, past-year relevant, and directly useful for passing Gandaki or Koshi Province PSC.
 2. Provide accurate bilingual text: crisp technical English ("questionEn", "optionsEn", "explanationEn") and natural Nepali Devanagari ("questionNe", "optionsNe", "explanationNe").
 3. Explanations must be concise and to the point (the exact formula, clause, number, or rule that answers the question immediately).
-4. Each question has exactly 4 options and one verified correctIndex (0..3).
+4. Each question has exactly 4 options and one verified correctIndex (0..3). IMPORTANT: Vary correctIndex naturally across 0, 1, 2, and 3 (do NOT keep answers at index 0!).
 5. Include a real "codeRef" (e.g., "IS 456:2000 Cl. 38.1", "NBC 205:2024", "NRS 2070", "PPA 2063 Sec 14", "LGOA 2074 Sec 71").
 
 6. ${
@@ -269,11 +270,15 @@ Return ONLY valid JSON matching:
 
   const { text, model } = await generateJsonWithFallback(client, prompt, 0.7);
   const parsed = GENERATED_MCQ_SCHEMA.parse(extractJsonObject(text));
+  const shuffledQuestions = shuffleQuestionBatch(
+    parsed.questions.map((q) => ({ ...q, difficulty: tier })),
+    true
+  );
   return {
     usedGemini: true,
     model,
-    questions: parsed.questions.map((q) => ({ ...q, difficulty: tier })),
-    notice: `Generated ${parsed.questions.length} fresh ${tier.toUpperCase()} high-yield bilingual questions with ${model}.`,
+    questions: shuffledQuestions,
+    notice: `Generated ${shuffledQuestions.length} fresh ${tier.toUpperCase()} high-yield bilingual questions with ${model}.`,
   };
 }
 

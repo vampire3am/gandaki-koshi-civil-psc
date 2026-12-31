@@ -306,6 +306,9 @@ export async function assembleExamPaper(
     return d === "medium" ? 1 : 2;
   };
 
+  const nowMs = Date.now();
+  const randKey = new Map(allObj.map((q) => [q.id, Math.random()]));
+
   const ordered = [...allObj].sort((a, b) => {
     const da = diffRank(a.difficulty);
     const dbRank = diffRank(b.difficulty);
@@ -313,7 +316,10 @@ export async function assembleExamPaper(
     const sa = excludeIds.has(a.id) ? 1 : 0;
     const sb = excludeIds.has(b.id) ? 1 : 0;
     if (sa !== sb) return sa - sb;
-    return b.id - a.id;
+    const aFresh = a.createdAt && nowMs - a.createdAt.getTime() < 45000 ? 0 : 1;
+    const bFresh = b.createdAt && nowMs - b.createdAt.getTime() < 45000 ? 0 : 1;
+    if (aFresh !== bFresh) return aFresh - bFresh;
+    return (randKey.get(a.id) ?? 0) - (randKey.get(b.id) ?? 0);
   });
 
   const levelPool = ordered.filter((q) => {

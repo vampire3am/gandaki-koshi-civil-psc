@@ -1,11 +1,11 @@
 import type { ObjectiveQuestionSeed } from "./questions-tech-1";
+import { shuffleQuestionBatch } from "@/lib/shuffle-options";
 
 /**
- * 75 Purely Theoretical, Zero-Numerical, Maximum-Difficulty ("Dam Niskine") Past-Year & High-Yield Questions (Hard Tier)
- * Strictly NO plug-and-chug arithmetic or calculation numericals. Focuses purely on ruthless structural/geotechnical
- * failure mechanisms, sub-clause inversions, assertion exceptions, IS/NBC/DoR subtle conflicts, and Nepal statutory depth.
+ * 90 Purely Theoretical, Zero-Numerical, Maximum-Difficulty ("Dam Niskine") Past-Year & High-Yield Questions (Hard Tier)
+ * Options A/B/C/D are deterministically shuffled & balanced across 0..3 so answers are evenly spread.
  */
-export const QUESTIONS_BRUTAL_HARD: ObjectiveQuestionSeed[] = [
+const RAW_BRUTAL_HARD: ObjectiveQuestionSeed[] = [
   // 1. SURVEY (6)
   {
     subjectSlug: "survey",
@@ -2818,3 +2818,8 @@ export const QUESTIONS_BRUTAL_HARD: ObjectiveQuestionSeed[] = [
     codeRef: "Right to Information Act 2064",
   },
 ];
+
+export const QUESTIONS_BRUTAL_HARD: ObjectiveQuestionSeed[] = shuffleQuestionBatch(
+  RAW_BRUTAL_HARD,
+  false
+) as ObjectiveQuestionSeed[];
